@@ -1,6 +1,8 @@
 
 import duckdb
 import pytest
+from src.gold.build_country_indicators import build_gold_tables
+
 
 from src.gold.build_country_indicators import (
     build_country_indicators,
@@ -95,10 +97,18 @@ def test_gold_excludes_invalid_records(
     gold_file = tmp_path / "gold.parquet"
 
     sample_covid_data.execute("""
-        INSERT INTO covid_data VALUES
-        ('Invalid Country', NULL, 'Europe', '2026-10-18', 1000, 10, 10000),
-        ('Unknown Continent', 'UNK', NULL, '2026-10-18', 1000, 10, 10000)
-    """)
+    INSERT INTO covid_data (
+        country,
+        code,
+        continent,
+        date,
+        total_cases,
+        total_deaths,
+        population
+    ) VALUES
+    ('Invalid Country', NULL, 'Europe', '2026-10-18', 1000, 10, 10000),
+    ('Unknown Continent', 'UNK', NULL, '2026-10-18', 1000, 10, 10000)
+""")
 
     sample_covid_data.execute(
         f"COPY covid_data TO '{silver_file}' (FORMAT PARQUET)"
@@ -131,3 +141,157 @@ def test_gold_discovers_latest_silver_file(tmp_path):
 def test_gold_raises_when_silver_directory_is_empty(tmp_path):
     with pytest.raises(FileNotFoundError, match="No Silver Parquet files"):
         get_latest_silver_file(tmp_path)
+
+
+def test_gold_builds_all_three_tables(
+    sample_covid_data,
+    tmp_path
+):
+    silver_file = tmp_path / "silver.parquet"
+
+    country_file = tmp_path / "country.parquet"
+    continent_file = tmp_path / "continent.parquet"
+    global_file = tmp_path / "global.parquet"
+
+    sample_covid_data.execute(
+        f"COPY covid_data TO '{silver_file}' (FORMAT PARQUET)"
+    )
+
+    result = build_gold_tables(
+        silver_file=silver_file,
+        country_file=country_file,
+        continent_file=continent_file,
+        global_file=global_file,
+    )
+
+    assert country_file.exists()
+    assert continent_file.exists()
+    assert global_file.exists()
+
+    assert result == {
+        "country": 3,
+        "continent": 3,
+        "global": 2,
+    }
+
+
+def test_gold_builds_continent_indicators(
+    sample_covid_data,
+    tmp_path
+):
+    silver_file = tmp_path / "silver.parquet"
+    country_file = tmp_path / "country.parquet"
+    continent_file = tmp_path / "continent.parquet"
+    global_file = tmp_path / "global.parquet"
+
+    sample_covid_data.execute(
+        f"COPY covid_data TO '{silver_file}' (FORMAT PARQUET)"
+    )
+
+    build_gold_tables(
+        silver_file,
+        country_file,
+        continent_file,
+        global_file,
+    )
+
+    with duckdb.connect() as connection:
+        result = connection.execute(
+            """
+            SELECT
+                total_cases,
+                total_deaths,
+                population,
+                cases_per_million
+            FROM read_parquet(?)
+            WHERE continent = 'South America'
+            """,
+            [str(continent_file)]
+        ).fetchone()
+
+    assert result[0] == 37000000
+    assert result[1] == 700000
+    assert result[2] == 215000000
+    assert abs(
+        result[3] - (37000000 / 215000000 * 1000000)
+    ) < 0.01
+
+
+def test_gold_builds_global_daily_metrics(
+    sample_covid_data,
+    tmp_path
+):
+    silver_file = tmp_path / "silver.parquet"
+    country_file = tmp_path / "country.parquet"
+    continent_file = tmp_path / "continent.parquet"
+    global_file = tmp_path / "global.parquet"
+
+    sample_covid_data.execute(
+        f"COPY covid_data TO '{silver_file}' (FORMAT PARQUET)"
+    )
+
+    build_gold_tables(
+        silver_file,
+        country_file,
+        continent_file,
+        global_file,
+    )
+
+    with duckdb.connect() as connection:
+        result = connection.execute(
+            """
+            SELECT
+                new_cases,
+                new_deaths,
+                reporting_entities,
+                entities_with_cases,
+                entities_with_deaths
+            FROM read_parquet(?)
+            WHERE date = '2026-10-18'
+            """,
+            [str(global_file)]
+        ).fetchone()
+
+    assert result[0] == 300000
+    assert result[1] == 1700
+    assert result[2] == 3
+    assert result[3] == 2
+    assert result[4] == 3
+
+
+def test_gold_preserves_missing_daily_values(
+    sample_covid_data,
+    tmp_path
+):
+    silver_file = tmp_path / "silver.parquet"
+    country_file = tmp_path / "country.parquet"
+    continent_file = tmp_path / "continent.parquet"
+    global_file = tmp_path / "global.parquet"
+
+    sample_covid_data.execute(
+        f"COPY covid_data TO '{silver_file}' (FORMAT PARQUET)"
+    )
+
+    build_gold_tables(
+        silver_file,
+        country_file,
+        continent_file,
+        global_file,
+    )
+
+    with duckdb.connect() as connection:
+        result = connection.execute(
+            """
+            SELECT
+                new_cases,
+                entities_with_cases,
+                reporting_entities
+            FROM read_parquet(?)
+            WHERE date = '2026-10-18'
+            """,
+            [str(global_file)]
+        ).fetchone()
+
+    assert result[0] == 300000
+    assert result[1] == 2
+    assert result[2] == 3
