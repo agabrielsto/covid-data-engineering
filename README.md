@@ -1,211 +1,127 @@
-# COVID-19 Data Engineering
+# COVID-19 Global Data Pipeline
 
-Pipeline de Engenharia de Dados desenvolvido em Python para ingestão, processamento, transformação e disponibilização de dados globais sobre a COVID-19. O projeto utiliza a arquitetura Medallion (Bronze, Silver e Gold), com dados do [Our World in Data (OWID)](https://ourworldindata.org/coronavirus).
+![CI](https://github.com/agabrielsto/covid-data-engineering/actions/workflows/ci.yml/badge.svg?branch=feature%2Fpipeline-stability-step-1)
 
-O objetivo é demonstrar um fluxo ETL completo, boas práticas de qualidade de dados, armazenamento em objeto compatível com S3, processamento analítico e integração com PostgreSQL. A conexão com o Power BI faz parte da etapa de visualização do projeto.
+End-to-end data engineering project that ingests, processes, validates and serves global COVID-19 data from [Our World in Data (OWID)](https://ourworldindata.org/coronavirus), using a Medallion architecture and a Power BI reporting layer.
 
-## Arquitetura
+## Analytics Dashboard
 
-```text
-Our World in Data (OWID)
-          |
-          v
-Python — ingestão
-          |
-          v
-Bronze — CSV original
-          |
-          v
-SILO (armazenamento compatível com S3)
-          |
-          v
-DuckDB + SQL — limpeza e validação
-          |
-          v
-Silver — Parquet
-          |
-          v
-DuckDB + SQL — indicadores por país
-          |
-          v
-Gold — Parquet
-          |
-          v
-Python + Psycopg
-          |
-          v
-PostgreSQL — gold.country_indicators
-          |
-          v
-Power BI — camada de visualização
+The Power BI report connects to PostgreSQL and presents confirmed cases, deaths, case fatality rate, population, geographic coverage, daily global trends, country rankings and continental distribution. A separate Data Quality page has been created. Report screenshots and detailed DAX validation are pending documentation.
+
+## Data Architecture
+
+```mermaid
+flowchart TD
+    A["OWID CSV"] --> B["Python / Requests"]
+    B --> C["Bronze: CSV in SILO / S3"]
+    C --> D["DuckDB / SQL"]
+    D --> E["Silver: validated Parquet in SILO / S3"]
+    E --> F["Gold: local Parquet"]
+    F --> G["Country indicators"]
+    F --> H["Continent indicators"]
+    F --> I["Global daily metrics"]
+    G --> J["PostgreSQL"]
+    H --> J
+    I --> J
+    J --> K["Power BI"]
 ```
 
-## Tecnologias
+Gold reads the latest local Silver artifact; Bronze and Silver are also stored in SILO. Docker Compose runs PostgreSQL and SILO, while the Python pipeline runs in a local virtual environment.
 
-| Tecnologia | Utilização |
+## Technology Stack
+
+| Technology | Purpose |
 |---|---|
-| Python | Ingestão, transformação e integração |
-| SQL | Consultas e regras de transformação |
-| DuckDB | Processamento analítico e geração de Parquet |
-| Pandas | Análise exploratória |
-| Parquet | Armazenamento colunar |
-| SILO | Armazenamento de objetos compatível com S3 |
-| Boto3 | Comunicação com a API S3 |
-| PostgreSQL | Armazenamento da camada analítica |
-| Psycopg | Conexão Python/PostgreSQL |
-| Docker Compose | Execução dos serviços PostgreSQL e SILO |
-| Pytest | Testes automatizados |
-| GitHub Actions | Integração contínua |
-| Power BI | Visualização dos indicadores (etapa de integração) |
+| Python, Requests | Data ingestion and pipeline execution |
+| SQL, DuckDB | Analytical transformations and validation |
+| Pandas | Exploratory analysis |
+| Apache Parquet | Columnar storage |
+| SILO, Boto3 | S3-compatible object storage and access |
+| PostgreSQL, Psycopg | Analytical serving and database integration |
+| Docker Compose | Local infrastructure |
+| Pytest, GitHub Actions | Automated tests and continuous integration |
+| Power BI | Analytical reporting |
 
-## Estrutura do repositório
+## ETL Pipeline
+
+- **Bronze:** stream the OWID CSV, validate required country and date columns, retain a local copy and upload the original dataset to a date-partitioned object key.
+- **Silver:** retrieve the latest Bronze object, normalize types with DuckDB SQL, remove invalid country/date records and identical duplicates, reject conflicting country/date records, validate the output and publish Parquet to SILO.
+- **Gold:** select the latest local Silver file and build country, continent and global daily Parquet datasets. Calculate rates with division-by-zero protection and retain missing values.
+- **Serving:** load the three Gold datasets into PostgreSQL within a transaction. Reject empty inputs and verify row counts.
+
+## Analytical Model
+
+| PostgreSQL table | Grain | Main metrics |
+|---|---|---|
+| `gold.country_indicators` | One row per country/territory code | Cumulative cases, deaths, population, rates and last observation date |
+| `gold.continent_indicators` | One row per continent | Aggregated totals, rates and reporting coverage |
+| `gold.global_daily_metrics` | One row per date | New cases, new deaths and reporting coverage |
+
+The daily global aggregation excludes records without country, code or continent. Country indicators use the latest available observation per entity; observation dates can differ. Missing values are not equivalent to zero. Aggregate per-million rates may be affected by incomplete population and case coverage.
+
+## Data Quality and Observability
+
+- Required country/date fields and unique country/date keys in Silver.
+- Identical duplicate removal and rejection of conflicting records.
+- Empty dataset checks, row-count validation and transactional loading.
+- Reporting coverage counts and preservation of missing metrics.
+- Stage start, completion, duration, failure and operational metrics in logs.
+- S3 bucket access checks before ingestion and transformation.
+
+See [data quality rules](docs/data_quality.md), [architecture notes](docs/architecture.md) and the [data dictionary](docs/data_dictionary.md). These supporting documents may contain earlier descriptions of the pipeline and are scheduled for synchronization with the current Gold model.
+
+## Project Structure
+
+Selected paths:
 
 ```text
-covid-data-engineering/
-├── .github/
-│   └── workflows/
-│       └── ci.yml
-├── data/                  # Dados locais (não versionados)
-├── docs/
-│   ├── architecture.md
-│   ├── data_dictionary.md
-│   └── data_quality.md
-├── scripts/
-│   └── inspect_silver.py
-├── sql/
-│   ├── 01_create_schema.sql
-│   ├── 02_validation_queries.sql
-│   └── 03_analysis_queries.sql
-├── src/
-│   ├── analysis/
-│   ├── gold/
-│   ├── ingestion/
-│   └── silver/
-├── tests/
-│   ├── conftest.py
-│   ├── test_gold.py
-│   ├── test_postgres.py
-│   ├── test_s3_connection.py
-│   └── test_silver.py
-├── .env.example
-├── docker-compose.yml
-├── requirements.txt
-└── README.md
+.github/workflows/ci.yml
+docs/
+scripts/inspect_silver.py
+sql/
+src/
+  analysis/
+  ingestion/ingest_owid.py
+  silver/transform_covid.py
+  gold/build_country_indicators.py
+  gold/load_gold_postgres.py
+  utils/observability.py
+  utils/s3.py
+tests/
+.env.example
+docker-compose.yml
+requirements.txt
+README.md
 ```
 
-## Fluxo de dados
+## Getting Started
 
-### 1. Bronze — ingestão
+Prerequisites: Git, Python 3.14, Docker with Compose and internet access.
 
-O script `src/ingestion/ingest_owid.py`:
-
-- Baixa o CSV compacto disponibilizado pelo OWID.
-- Confere a presença das colunas obrigatórias `country` e `date`.
-- Salva uma cópia local em `data/bronze/`.
-- Envia o arquivo original para o bucket `bronze` no armazenamento S3.
-
-### 2. Silver — tratamento
-
-O script `src/silver/transform_covid.py`:
-
-- Localiza o objeto CSV mais recente na camada Bronze.
-- Faz o download para processamento local.
-- Utiliza DuckDB e SQL para converter datas e campos numéricos.
-- Descarta registros sem país ou data válidos.
-- Remove apenas duplicatas integralmente idênticas.
-- Interrompe a transformação quando encontra registros diferentes para a mesma chave `country` + `date`.
-- Gera um arquivo Parquet e valida campos obrigatórios e unicidade da chave antes do upload para o bucket `silver`.
-
-### 3. Gold — indicadores
-
-O script `src/gold/build_country_indicators.py`:
-
-- Identifica o arquivo Parquet Silver mais recentemente modificado.
-- Seleciona o registro mais recente de cada país.
-- Calcula indicadores por milhão de habitantes e taxa de letalidade.
-- Gera `data/gold/country_indicators.parquet`.
-
-### 4. PostgreSQL — disponibilização analítica
-
-O script `src/gold/load_gold_postgres.py` lê o Parquet Gold e carrega os registros na tabela `gold.country_indicators`. A conexão utiliza as variáveis de ambiente definidas no arquivo `.env`.
-
-### 5. Power BI — visualização
-
-O PostgreSQL é a fonte planejada para o modelo analítico no Power BI. A construção e finalização do dashboard são etapas de evolução do projeto; não são apresentadas aqui como concluídas.
-
-## Indicadores da camada Gold
-
-A tabela `gold.country_indicators` contém um registro por país, considerando a observação mais recente disponível:
-
-| Campo | Descrição |
-|---|---|
-| `country` | País ou território |
-| `code` | Código do país |
-| `continent` | Continente |
-| `last_updated` | Data da observação selecionada |
-| `total_cases` | Total acumulado de casos |
-| `total_deaths` | Total acumulado de mortes |
-| `population` | População de referência |
-| `cases_per_million` | Casos por milhão de habitantes |
-| `deaths_per_million` | Mortes por milhão de habitantes |
-| `fatality_rate` | Mortes como percentual dos casos |
-
-Consulte o [dicionário de dados](docs/data_dictionary.md) para definições e fórmulas.
-
-## Como executar localmente
-
-### Pré-requisitos
-
-- Git
-- Python 3.14
-- Docker Desktop com Docker Compose
-- Acesso à internet para obter os dados do OWID
-
-### 1. Clonar o repositório
+### 1. Set up the environment (Windows PowerShell)
 
 ```powershell
 git clone https://github.com/agabrielsto/covid-data-engineering.git
 cd covid-data-engineering
-```
-
-### 2. Criar e ativar o ambiente virtual
-
-```powershell
+git switch feature/pipeline-stability-step-1
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
-```
-
-### 3. Instalar dependências
-
-```powershell
-python -m pip install --upgrade pip
-pip install -r requirements.txt
-```
-
-### 4. Configurar as variáveis de ambiente
-
-Crie o arquivo `.env` a partir do modelo:
-
-```powershell
+python -m pip install -r requirements.txt
 Copy-Item .env.example .env
 ```
 
-Edite o `.env` com credenciais locais. Não compartilhe nem versione esse arquivo. O `.env.example` contém apenas valores ilustrativos.
+Configure local credentials in `.env`. Never commit this file.
 
-### 5. Iniciar PostgreSQL e SILO
+### 2. Start infrastructure
 
 ```powershell
 docker compose up -d
 docker compose ps
 ```
 
-O PostgreSQL fica disponível na porta definida em `PG_PORT`. O endpoint S3 do SILO utiliza a porta 9000 e o console web utiliza a porta 9001.
+Create the `bronze` and `silver` buckets in the SILO console (port 9001). The S3 API uses port 9000; PostgreSQL uses the host port configured in `PG_PORT`.
 
-Antes da ingestão, crie no console do SILO os buckets `bronze` e `silver`, usando as credenciais configuradas no `.env`.
-
-### 6. Executar as etapas do pipeline
-
-Execute os comandos na ordem:
+### 3. Run the pipeline
 
 ```powershell
 python -m src.ingestion.ingest_owid
@@ -214,41 +130,46 @@ python -m src.gold.build_country_indicators
 python -m src.gold.load_gold_postgres
 ```
 
-Cada etapa depende dos artefatos gerados pela etapa anterior. A ingestão e a transformação Silver também dependem dos buckets S3 estarem disponíveis.
+Run these commands from the repository root, in order. Each stage depends on the previous stage's artifacts.
 
-### 7. Executar os testes
+### 4. Run tests
 
 ```powershell
 python -m pytest -v
 ```
 
-Os testes de integração com PostgreSQL e S3 precisam dos serviços e das variáveis de ambiente correspondentes. A integração contínua executa a suíte em Linux com PostgreSQL e SILO inicializados como serviços.
+Integration tests require the configured PostgreSQL and S3 services. GitHub Actions runs the test suite on Ubuntu with both services.
 
-## Observabilidade\n\nO módulo `src/utils/observability.py` padroniza logs com data/hora, nível e nome do módulo. Cada etapa registra início, conclusão, duração em segundos e exceções com rastreamento. As etapas também registram métricas operacionais, como quantidade de linhas processadas ou carregadas.\n\nO módulo `src/utils/s3.py` verifica a disponibilidade e o acesso aos buckets necessários antes da ingestão e transformação Silver. O nível de log pode ser ajustado pela variável opcional `LOG_LEVEL` (por exemplo, `INFO` ou `DEBUG`).\n\nOs scripts devem ser executados como módulos (`python -m ...`) a partir da raiz do repositório para manter os imports do pacote `src` consistentes.\n\n## Testes e integração contínua
+### 5. Connect Power BI
 
-A suíte automatizada é executada pelo Pytest. No estado atual da branch de desenvolvimento, a execução completa validada no GitHub Actions apresentou:
+Use the PostgreSQL connector with the host, port and database configured in `.env`. Import the required tables from the `gold` schema. Do not expose database credentials in report documentation.
 
-- **17 testes aprovados**
-- **0 falhas**
-- Serviços PostgreSQL e SILO inicializados com sucesso
-- Etapa de testes concluída com sucesso
+## Testing and CI
 
-O workflow está em `.github/workflows/ci.yml` e é executado em pushes para `master` e branches `feature/**`, além de pull requests direcionados à `master`.
+Tests cover type conversion, duplicate handling, validation, Gold calculations, missing values, PostgreSQL loading, idempotence, rollback, logging and S3 bucket checks. The CI workflow runs on pushes and pull requests.
 
-## Documentação adicional
+## Results
 
-- [Arquitetura técnica](docs/architecture.md)
-- [Dicionário de dados](docs/data_dictionary.md)
-- [Regras e validações de qualidade](docs/data_quality.md)
-- [Consultas SQL](sql/)
+Historical local run on November 27, 2026 (not a benchmark of the latest commit):
 
-## Próximas evoluções
+| Metric | Observed result |
+|---|---:|
+| Source CSV | 178.01 MiB |
+| Silver records | 635,097 |
+| Duplicate country/date keys after validation | 0 |
+| Gold country/territory entities | 239 |
+| Latest source observation | 2026-11-08 |
+| Local tests at that stage | 21 passed |
 
-- Concluir o modelo e o dashboard no Power BI.
-- Expandir testes de qualidade e integração.
-- Melhorar logging, observabilidade e tratamento de falhas.
-- Avaliar uma ferramenta de orquestração para agendamento do pipeline.
+Results depend on the source snapshot. The latest expanded test suite and end-to-end performance should be measured separately.
+
+## Roadmap
+
+- Add report screenshots and validate DAX measures and filter interactions.
+- Synchronize supporting documentation with the expanded Gold model.
+- Improve schema-drift detection, retries and artifact lineage.
+- Automate bucket initialization and evaluate pipeline orchestration.
 
 ---
 
-Projeto de portfólio desenvolvido para praticar e demonstrar competências em Engenharia de Dados.
+Portfolio project focused on data engineering, reproducibility, data quality and analytical delivery.
