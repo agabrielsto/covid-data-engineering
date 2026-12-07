@@ -6,7 +6,9 @@ End-to-end data engineering project that ingests, processes, validates and serve
 
 ## Analytics Dashboard
 
-The Power BI report connects to PostgreSQL and presents confirmed cases, deaths, case fatality rate, population, geographic coverage, daily global trends, country rankings and continental distribution. A separate Data Quality page has been created. Report screenshots and detailed DAX validation are pending documentation.
+The Power BI report connects to PostgreSQL and presents confirmed cases, deaths, case fatality rate, population, geographic coverage, daily global trends, country rankings and continental distribution. A separate Data Quality page has been created. The main dashboard screenshot is shown below; detailed DAX validation remains pending documentation.
+
+![COVID-19 Global Analytics Dashboard](docs/images/dashboard-overview.png)
 
 ## Data Architecture
 
