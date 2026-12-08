@@ -1,5 +1,6 @@
 import os
 import csv
+import time
 from pathlib import Path
 from datetime import datetime, timezone
 
@@ -49,32 +50,64 @@ s3 = boto3.client(
 def download_data():
     print("Downloading COVID-19 dataset from OWID...")
 
-    with requests.get(
-        SOURCE_URL,
-        stream=True,
-        timeout=(15, 180)
-    ) as response:
-        response.raise_for_status()
+    partial_file = LOCAL_FILE.with_suffix(LOCAL_FILE.suffix + ".part")
+    max_attempts = 3
+    retryable_statuses = {408, 429, 500, 502, 503, 504}
 
-        with LOCAL_FILE.open("wb") as file:
-            for chunk in response.iter_content(chunk_size=1024 * 1024):
-                if chunk:
-                    file.write(chunk)
+    for attempt in range(1, max_attempts + 1):
+        try:
+            with requests.get(
+                SOURCE_URL,
+                stream=True,
+                timeout=(15, 180),
+            ) as response:
+                response.raise_for_status()
+                with partial_file.open("wb") as file:
+                    for chunk in response.iter_content(chunk_size=1024 * 1024):
+                        if chunk:
+                            file.write(chunk)
 
-    with LOCAL_FILE.open(
-        "r",
-        encoding="utf-8-sig",
-        newline=""
-    ) as file:
-        columns = next(csv.reader(file), [])
+            with partial_file.open(
+                "r", encoding="utf-8-sig", newline=""
+            ) as file:
+                columns = next(csv.reader(file), [])
 
-    required_columns = {"country", "date"}
+            if not {"country", "date"}.issubset(columns):
+                raise ValueError(
+                    f"Invalid dataset structure. Columns found: {columns}"
+                )
 
-    if not required_columns.issubset(columns):
-        LOCAL_FILE.unlink(missing_ok=True)
-        raise ValueError(
-            f"Invalid dataset structure. Columns found: {columns}"
-        )
+            partial_file.replace(LOCAL_FILE)
+            break
+
+        except requests.exceptions.RequestException as exc:
+            if isinstance(exc, requests.exceptions.HTTPError):
+                retryable = (
+                    exc.response is not None
+                    and exc.response.status_code in retryable_statuses
+                )
+            else:
+                retryable = isinstance(
+                    exc,
+                    (
+                        requests.exceptions.Timeout,
+                        requests.exceptions.ConnectionError,
+                        requests.exceptions.ChunkedEncodingError,
+                    ),
+                ) and not isinstance(exc, requests.exceptions.SSLError)
+
+            if not retryable or attempt == max_attempts:
+                raise
+
+            delay = 2 ** (attempt - 1)
+            logger.warning(
+                "event=download_retry attempt=%d max_attempts=%d "
+                "delay_seconds=%d error_type=%s",
+                attempt, max_attempts, delay, type(exc).__name__,
+            )
+            time.sleep(delay)
+        finally:
+            partial_file.unlink(missing_ok=True)
 
     size_mb = LOCAL_FILE.stat().st_size / (1024 * 1024)
 
