@@ -70,7 +70,7 @@ The daily global aggregation excludes records without country, code or continent
 - Stage start, completion, duration, failure and operational metrics in logs.
 - S3 bucket access checks before ingestion and transformation.
 
-See [data quality rules](docs/data_quality.md), [architecture notes](docs/architecture.md) and the [data dictionary](docs/data_dictionary.md). These supporting documents may contain earlier descriptions of the pipeline and are scheduled for synchronization with the current Gold model.
+See [data quality rules](docs/data_quality.md), [architecture notes](docs/architecture.md) and the [data dictionary](docs/data_dictionary.md).
 
 ## Project Structure
 
@@ -167,8 +167,7 @@ Results depend on the source snapshot. The latest expanded test suite and end-to
 
 ## Roadmap
 
-- Add report screenshots and validate DAX measures and filter interactions.
-- Synchronize supporting documentation with the expanded Gold model.
+- Validate DAX measures and filter interactions.
 - Improve schema-drift detection, retries and artifact lineage.
 - Automate bucket initialization and evaluate pipeline orchestration.
 
