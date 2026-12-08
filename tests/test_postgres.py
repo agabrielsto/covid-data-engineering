@@ -1,6 +1,15 @@
-import duckdb
+import os
+from uuid import uuid4
 
-from src.gold.load_gold_postgres import load_parquet
+import duckdb
+import pytest
+
+from src.gold.build_country_indicators import build_gold_tables
+from src.gold.load_gold_postgres import (
+    load_gold_tables_into_postgres,
+    load_into_postgres,
+    load_parquet,
+)
 
 
 def test_load_parquet_reads_gold_data(tmp_path):
@@ -41,20 +50,11 @@ def test_load_parquet_reads_gold_data(tmp_path):
     assert rows[0][1] == "BRA"
     assert rows[0][2] == "South America"
 
-import pytest
-
-
 def test_load_parquet_raises_error_when_file_not_found(tmp_path):
     gold_file = tmp_path / "nonexistent.parquet"
 
     with pytest.raises(FileNotFoundError):
         load_parquet(gold_file)
-
-
-import os
-import pytest
-
-from src.gold.load_gold_postgres import load_into_postgres
 
 
 def test_load_into_postgres():
@@ -115,14 +115,6 @@ def test_load_into_postgres():
 
         finally:
             connection.rollback()
-
-
-from uuid import uuid4
-
-from src.gold.build_country_indicators import build_gold_tables
-from src.gold.load_gold_postgres import (
-    load_gold_tables_into_postgres,
-)
 
 
 @pytest.fixture

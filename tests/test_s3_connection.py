@@ -1,6 +1,7 @@
 import os
 
 import boto3
+import pytest
 from botocore.config import Config
 from dotenv import load_dotenv
 
@@ -21,6 +22,13 @@ s3 = boto3.client(
 
 
 def test_connection():
+    required_vars = ("S3_ENDPOINT_URL", "S3_ACCESS_KEY", "S3_SECRET_KEY")
+    missing_vars = [name for name in required_vars if not os.getenv(name)]
+    if missing_vars:
+        pytest.skip(
+            f"SILO integration test requires environment variables: {missing_vars}"
+        )
+
     response = s3.list_buckets()
 
     print("SILO connection successful!")

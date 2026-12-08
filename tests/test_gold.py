@@ -1,11 +1,10 @@
 
 import duckdb
 import pytest
-from src.gold.build_country_indicators import build_gold_tables
-
 
 from src.gold.build_country_indicators import (
     build_country_indicators,
+    build_gold_tables,
     get_latest_silver_file,
 )
 

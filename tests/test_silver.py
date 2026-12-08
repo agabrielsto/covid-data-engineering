@@ -1,5 +1,24 @@
 import pytest
-from src.silver.transform_covid import transform_data, validate_silver_data
+
+from src.silver.transform_covid import (
+    REQUIRED_SOURCE_COLUMNS,
+    transform_data,
+    validate_silver_data,
+)
+
+
+def write_contract_csv(path, *, overrides=None, extra_columns=()):
+    values = {column: "" for column in REQUIRED_SOURCE_COLUMNS}
+    values.update({"country": "Brazil", "date": "2026-10-18"})
+    values.update(overrides or {})
+    columns = sorted(REQUIRED_SOURCE_COLUMNS) + list(extra_columns)
+    path.write_text(
+        ",".join(columns)
+        + "\n"
+        + ",".join(values.get(column, "") for column in columns)
+        + "\n",
+        encoding="utf-8",
+    )
 
 
 def test_silver_creates_parquet_file(tmp_path):
@@ -403,3 +422,52 @@ def test_silver_validation_rejects_empty_dataset(tmp_path):
 
     with pytest.raises(ValueError, match="dataset is empty"):
         validate_silver_data(parquet_file)
+
+
+def test_silver_rejects_missing_consumed_source_column(tmp_path):
+    source_file = tmp_path / "bronze.csv"
+    target_file = tmp_path / "silver.parquet"
+    write_contract_csv(source_file)
+    lines = source_file.read_text(encoding="utf-8").splitlines()
+    columns = lines[0].split(",")
+    missing_index = columns.index("population")
+    columns.pop(missing_index)
+    values = lines[1].split(",")
+    values.pop(missing_index)
+    source_file.write_text(",".join(columns) + "\n" + ",".join(values) + "\n")
+
+    with pytest.raises(ValueError, match="missing consumed columns: population"):
+        transform_data(source_file, target_file)
+
+    assert not target_file.exists()
+
+
+def test_silver_allows_added_source_columns_and_logs_schema_drift(
+    tmp_path, caplog
+):
+    import logging
+
+    source_file = tmp_path / "bronze.csv"
+    target_file = tmp_path / "silver.parquet"
+    write_contract_csv(source_file, extra_columns=("new_owid_field",))
+
+    with caplog.at_level(logging.INFO, logger="src.silver.transform_covid"):
+        assert transform_data(source_file, target_file) == 1
+
+    assert "event=silver_schema_drift added_columns=new_owid_field" in caplog.text
+
+
+def test_silver_logs_invalid_numeric_conversions(tmp_path, caplog):
+    import logging
+
+    source_file = tmp_path / "bronze.csv"
+    target_file = tmp_path / "silver.parquet"
+    write_contract_csv(source_file, overrides={"total_cases": "not-a-number"})
+
+    with caplog.at_level(logging.WARNING, logger="src.silver.transform_covid"):
+        assert transform_data(source_file, target_file) == 1
+
+    assert (
+        "event=silver_invalid_conversion column=total_cases invalid_values=1"
+        in caplog.text
+    )

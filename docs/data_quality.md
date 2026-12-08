@@ -6,6 +6,8 @@
 |---|---|
 | Bronze | Sucesso HTTP, presença de country/date, acesso ao bucket e preservação do CSV original |
 | Silver | TRY_CAST para tipos, descarte de país/data inválidos, remoção de duplicatas idênticas, bloqueio de conflitos de chave country/date |
+| Silver | Contrato das colunas consumidas pelo SQL; colunas ausentes interrompem a transformação com diagnóstico e colunas adicionais são registradas |
+| Silver | Contagem e log de valores não vazios que TRY_CAST converte em NULL, por coluna |
 | Silver | Validação de dataset não vazio, país/data não nulos e unicidade da chave antes do upload |
 | Gold | Filtro de país/código/continente não nulos, seleção da última observação por código e NULLIF para divisões por zero |
 | Gold | Contagens de cobertura por continente e por data; preservação de métricas ausentes |
@@ -38,15 +40,15 @@ Os testes cobrem conversões, deduplicação, conflitos, validações Silver, se
 python -m pytest -v
 ```
 
-Os testes de integração exigem serviços e configuração adequados. O workflow em .github/workflows/ci.yml executa a suíte em Linux com PostgreSQL e SILO. Consulte o histórico de Actions para o resultado do commit em análise.
+Os testes de integração exigem serviços e configuração adequados. O workflow em .github/workflows/ci.yml executa Ruff e a suíte em Linux com PostgreSQL e SILO, publicando o relatório de cobertura no log do job. Localmente, use `python -m ruff check` e `python -m pytest -v --cov=src --cov-report=term-missing`.
 
 ## Observabilidade
 
-Os módulos src/utils/observability.py e src/utils/s3.py registram etapas, duração, exceções e métricas operacionais, além de verificar acesso aos buckets necessários. LOG_LEVEL permite configurar a verbosidade.
+Os módulos src/utils/observability.py e src/utils/s3.py registram etapas, duração, exceções e métricas operacionais, além de verificar acesso aos buckets necessários. Eventos de ingestão, transformações, conversões inválidas, leitura e carga seguem o logger configurado. LOG_LEVEL permite configurar a verbosidade.
 
 ## Limitações e próximos controles
 
-- Monitorar conversões inválidas para NULL e alterações de esquema.
+- Alertar sobre taxas elevadas de conversões inválidas e mudanças nas colunas consumidas.
 - Medir descartes e variações de volume entre execuções.
 - Validar faixas plausíveis e unicidade de código/data.
 - Avaliar cobertura comparável entre numeradores e denominadores.

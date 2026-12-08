@@ -1,17 +1,16 @@
-import os
 import csv
+import os
 import time
-from pathlib import Path
 from datetime import datetime, timezone
+from pathlib import Path
 
 import boto3
 import requests
-from dotenv import load_dotenv
 from botocore.config import Config
+from dotenv import load_dotenv
 
 from src.utils.observability import get_logger, log_stage
 from src.utils.s3 import validate_bucket_access
-
 
 load_dotenv()
 
@@ -48,7 +47,7 @@ s3 = boto3.client(
 
 
 def download_data():
-    print("Downloading COVID-19 dataset from OWID...")
+    logger.info("event=download_started source=owid")
 
     partial_file = LOCAL_FILE.with_suffix(LOCAL_FILE.suffix + ".part")
     max_attempts = 3
@@ -111,12 +110,15 @@ def download_data():
 
     size_mb = LOCAL_FILE.stat().st_size / (1024 * 1024)
 
-    print(f"Download completed: {LOCAL_FILE}")
-    print(f"File size: {size_mb:.2f} MB")
+    logger.info(
+        "event=download_completed file=%s size_megabytes=%.2f",
+        LOCAL_FILE,
+        size_mb,
+    )
 
 
 def upload_to_bronze():
-    print("Uploading dataset to Bronze layer...")
+    logger.info("event=bronze_upload_started bucket=%s", BUCKET_NAME)
 
     s3.upload_file(
         str(LOCAL_FILE),
@@ -131,7 +133,11 @@ def upload_to_bronze():
         }
     )
 
-    print(f"Upload completed: s3://{BUCKET_NAME}/{OBJECT_KEY}")
+    logger.info(
+        "event=bronze_upload_completed bucket=%s object_key=%s",
+        BUCKET_NAME,
+        OBJECT_KEY,
+    )
 
 
 def main():
@@ -149,7 +155,7 @@ def main():
                 LOCAL_FILE.name,
                 LOCAL_FILE.stat().st_size,
             )
-        print("Ingestion pipeline completed successfully.")
+        logger.info("event=pipeline_completed pipeline=bronze_ingestion")
 
     except Exception:
         logger.exception("event=pipeline_failed pipeline=bronze_ingestion")

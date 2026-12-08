@@ -41,7 +41,7 @@ Gold reads the latest local Silver artifact; Bronze and Silver are also stored i
 | SILO, Boto3 | S3-compatible object storage and access |
 | PostgreSQL, Psycopg | Analytical serving and database integration |
 | Docker Compose | Local infrastructure |
-| Pytest, GitHub Actions | Automated tests and continuous integration |
+| Pytest, pytest-cov, Ruff, GitHub Actions | Automated tests, coverage, linting and continuous integration |
 | Power BI | Analytical reporting |
 
 ## ETL Pipeline
@@ -121,7 +121,7 @@ docker compose up -d
 docker compose ps
 ```
 
-Create the `bronze` and `silver` buckets in the SILO console (port 9001). The S3 API uses port 9000; PostgreSQL uses the host port configured in `PG_PORT`.
+Create the `bronze` and `silver` buckets in the SILO console (port 9001). The S3 API uses port 9000; PostgreSQL uses the host port configured in `PG_PORT`. Check PostgreSQL readiness with `docker compose ps`.
 
 ### 3. Run the pipeline
 
@@ -137,7 +137,8 @@ Run these commands from the repository root, in order. Each stage depends on the
 ### 4. Run tests
 
 ```powershell
-python -m pytest -v
+python -m pytest -v --cov=src --cov-report=term-missing
+python -m ruff check
 ```
 
 Integration tests require the configured PostgreSQL and S3 services. GitHub Actions runs the test suite on Ubuntu with both services.
@@ -148,7 +149,7 @@ Use the PostgreSQL connector with the host, port and database configured in `.en
 
 ## Testing and CI
 
-Tests cover type conversion, duplicate handling, validation, Gold calculations, missing values, PostgreSQL loading, idempotence, rollback, logging and S3 bucket checks. The CI workflow runs on pushes and pull requests.
+Tests cover type conversion, schema drift, invalid conversion monitoring, duplicate handling, validation, Gold calculations, missing values, PostgreSQL loading, idempotence, rollback, logging and S3 bucket checks. CI runs Ruff and the test suite with a coverage report on pushes and pull requests.
 
 ## Results
 
@@ -168,7 +169,7 @@ Results depend on the source snapshot. The latest expanded test suite and end-to
 ## Roadmap
 
 - Validate DAX measures and filter interactions.
-- Improve schema-drift detection, retries and artifact lineage.
+- Expand artifact lineage and conversion-quality alerting.
 - Automate bucket initialization and evaluate pipeline orchestration.
 
 ---

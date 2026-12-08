@@ -1,6 +1,6 @@
 
-import pytest
 import duckdb
+import pytest
 
 
 @pytest.fixture

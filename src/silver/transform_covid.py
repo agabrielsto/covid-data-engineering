@@ -1,5 +1,6 @@
 
 import os
+import re
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -10,7 +11,6 @@ from dotenv import load_dotenv
 
 from src.utils.observability import get_logger, log_stage
 from src.utils.s3 import validate_bucket_access
-
 
 load_dotenv()
 
@@ -71,7 +71,11 @@ def get_latest_bronze_object():
 
 
 def download_bronze_data(object_key):
-    print("Downloading Bronze dataset...")
+    logger.info(
+        "event=bronze_download_started bucket=%s object_key=%s",
+        SOURCE_BUCKET,
+        object_key,
+    )
 
     s3.download_file(
         SOURCE_BUCKET,
@@ -79,7 +83,7 @@ def download_bronze_data(object_key):
         str(LOCAL_SOURCE),
     )
 
-    print(f"Downloaded: {object_key}")
+    logger.info("event=bronze_download_completed object_key=%s", object_key)
 
 
 CLEANED_CTES = r"""
@@ -169,6 +173,76 @@ cleaned AS (
 )
 """
 
+# Keep this contract tied to the fields the Silver SQL actually casts. A newly
+# added source column is allowed; removing a consumed column is a clear error.
+CAST_COLUMNS = tuple(
+    dict.fromkeys(re.findall(r"TRY_CAST\((\w+) AS (DATE|DOUBLE)\)", CLEANED_CTES))
+)
+REQUIRED_SOURCE_COLUMNS = frozenset({"country", *(name for name, _ in CAST_COLUMNS)})
+
+
+def inspect_source_schema(connection, source_path):
+    """Validate consumed source columns and report unconsumed additions."""
+    escaped_path = source_path.replace("'", "''")
+    columns = {
+        row[0]
+        for row in connection.execute(
+            f"""
+            DESCRIBE SELECT * FROM read_csv(
+                '{escaped_path}', header=true, delim=',', quote='"',
+                escape='"', all_varchar=true, sample_size=-1
+            )
+            """
+        ).fetchall()
+    }
+    missing = sorted(REQUIRED_SOURCE_COLUMNS - columns)
+    if missing:
+        raise ValueError(
+            "Silver source schema is missing consumed columns: "
+            + ", ".join(missing)
+        )
+
+    added = sorted(columns - REQUIRED_SOURCE_COLUMNS)
+    if added:
+        logger.info(
+            "event=silver_schema_drift added_columns=%s",
+            ",".join(added),
+        )
+    return columns
+
+
+def log_invalid_conversion_counts(connection, source_path):
+    """Log non-empty source values that TRY_CAST would convert to NULL."""
+    escaped_path = source_path.replace("'", "''")
+    expressions = [
+        (
+            f"COUNT(*) FILTER (WHERE {name} IS NOT NULL "
+            f"AND TRIM({name}) <> '' AND TRY_CAST({name} AS {kind}) IS NULL) "
+            f"AS {name}"
+        )
+        for name, kind in CAST_COLUMNS
+    ]
+    query = f"""
+        SELECT {", ".join(expressions)}
+        FROM read_csv(
+            '{escaped_path}', header=true, delim=',', quote='"',
+            escape='"', all_varchar=true, sample_size=-1
+        )
+    """
+    counts = connection.execute(query).fetchone()
+    for (name, _), count in zip(CAST_COLUMNS, counts):
+        if count:
+            logger.warning(
+                "event=silver_invalid_conversion column=%s invalid_values=%d",
+                name,
+                count,
+            )
+    logger.info(
+        "event=silver_conversion_metrics columns_checked=%d invalid_values=%d",
+        len(CAST_COLUMNS),
+        sum(counts),
+    )
+
 def transform_data(
     source_file: Path = LOCAL_SOURCE,
     target_file: Path = LOCAL_TARGET
@@ -185,7 +259,7 @@ def transform_data(
     source_path = source_file.resolve().as_posix().replace("'", "''")
     target_path = target_file.resolve().as_posix().replace("'", "''")
 
-    print("Starting Silver transformation...")
+    logger.info("event=silver_transform_started source_file=%s", source_file)
 
     cleaned_query = f"""
         CREATE OR REPLACE TEMP TABLE cleaned_data AS
@@ -197,6 +271,8 @@ def transform_data(
     """
 
     with duckdb.connect() as connection:
+        inspect_source_schema(connection, source_path)
+        log_invalid_conversion_counts(connection, source_path)
         connection.execute(cleaned_query)
 
         conflicting_keys = connection.execute(
@@ -239,14 +315,21 @@ def transform_data(
         row_count,
         target_file,
     )
-    print(f"Transformation completed: {row_count:,} rows")
-    print(f"Output: {target_file}")
+    logger.info(
+        "event=silver_transform_completed rows=%d output_file=%s",
+        row_count,
+        target_file,
+    )
     return row_count
 
 
 
 def upload_silver_data():
-    print("Uploading Silver dataset...")
+    logger.info(
+        "event=silver_upload_started bucket=%s object_key=%s",
+        TARGET_BUCKET,
+        TARGET_KEY,
+    )
 
     s3.upload_file(
         str(LOCAL_TARGET),
@@ -262,10 +345,14 @@ def upload_silver_data():
         },
     )
 
-    print(f"Uploaded: s3://{TARGET_BUCKET}/{TARGET_KEY}")
+    logger.info(
+        "event=silver_upload_completed bucket=%s object_key=%s",
+        TARGET_BUCKET,
+        TARGET_KEY,
+    )
 
 def validate_silver_data(file_path):
-    print("Validating Silver dataset...")
+    logger.info("event=silver_validation_started file=%s", file_path)
 
     file_path = Path(file_path).resolve().as_posix()
 
@@ -296,7 +383,6 @@ def validate_silver_data(file_path):
     }
 
     for name, value in metrics.items():
-        print(f"{name}: {value}")
         logger.info("event=silver_quality_metric metric=%s value=%s", name, value)
 
     failures = []
@@ -339,7 +425,7 @@ def main():
             with log_stage(logger, "upload_silver"):
                 upload_silver_data()
 
-        print("Silver pipeline completed successfully.")
+        logger.info("event=pipeline_completed pipeline=silver")
 
     except Exception:
         logger.exception("event=pipeline_failed pipeline=silver")

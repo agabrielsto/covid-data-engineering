@@ -5,7 +5,6 @@ import duckdb
 
 from src.utils.observability import get_logger, log_stage
 
-
 SILVER_DIR = Path("data/silver")
 SILVER_PATTERN = "owid_covid_silver_*.parquet"
 
@@ -61,8 +60,10 @@ def build_country_indicators(
     silver_path = _sql_path(silver_file)
     gold_path = _sql_path(gold_file)
 
-    print("Starting Gold country transformation...")
-    print(f"Silver input: {silver_file}")
+    logger.info(
+        "event=gold_country_transform_started source_file=%s",
+        silver_file,
+    )
 
     query = f"""
         COPY (
@@ -123,9 +124,6 @@ def build_country_indicators(
         gold_file,
         silver_file,
     )
-
-    print(f"Gold country transformation completed: {total_rows:,} countries")
-    print(f"Output: {gold_file}")
 
     return total_rows
 
@@ -199,8 +197,6 @@ def build_continent_indicators(
         continent_file,
     )
 
-    print(f"Gold continent transformation completed: {total_rows} continents")
-
     return total_rows
 
 
@@ -259,10 +255,6 @@ def build_global_daily_metrics(
         global_file,
     )
 
-    print(
-        f"Gold global transformation completed: {total_rows:,} days"
-    )
-
     return total_rows
 
 
@@ -314,7 +306,7 @@ def main():
         with log_stage(logger, "gold_pipeline"):
             build_gold_tables()
 
-        print("Gold pipeline completed successfully.")
+        logger.info("event=pipeline_completed pipeline=gold")
 
     except Exception:
         logger.exception("event=pipeline_failed pipeline=gold")

@@ -7,7 +7,6 @@ from dotenv import load_dotenv
 
 from src.utils.observability import get_logger, log_stage
 
-
 ENV_FILE = Path(__file__).resolve().parents[2] / ".env"
 
 load_dotenv(dotenv_path=ENV_FILE, override=True)
@@ -123,8 +122,6 @@ def _read_parquet(gold_file, columns):
         len(rows),
         gold_file,
     )
-
-    print(f"{gold_file.name}: {len(rows):,} records read")
 
     return rows
 
@@ -259,11 +256,6 @@ def _load_table(
         table_name,
     )
 
-    print(
-        f"{schema_name}.{table_name}: "
-        f"{total_rows:,} records loaded"
-    )
-
     return total_rows
 
 
@@ -363,14 +355,9 @@ def main():
         with log_stage(logger, "postgres_load_pipeline"):
             results = load_gold_tables_into_postgres()
 
-        print("\nGold to PostgreSQL load summary:")
-
-        for table_name, total_rows in results.items():
-            print(f"  {table_name}: {total_rows:,} records")
-
-        print(
-            "\nGold to PostgreSQL pipeline "
-            "completed successfully."
+        logger.info(
+            "event=pipeline_completed pipeline=postgres_load table_rows=%s",
+            results,
         )
 
     except Exception:
