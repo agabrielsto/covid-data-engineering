@@ -4,7 +4,7 @@
 
 | Camada | Controle |
 |---|---|
-| Bronze | Sucesso HTTP, presença de country/date, acesso ao bucket e preservação do CSV original |
+| Bronze | Sucesso HTTP, presença de country/date, criação idempotente do bucket, acesso e preservação do CSV original |
 | Silver | TRY_CAST para tipos, descarte de país/data inválidos, remoção de duplicatas idênticas, bloqueio de conflitos de chave country/date |
 | Silver | Contrato das colunas consumidas pelo SQL; colunas ausentes interrompem a transformação com diagnóstico e colunas adicionais são registradas |
 | Silver | Contagem e log de valores não vazios que TRY_CAST converte em NULL, por coluna |
@@ -12,6 +12,7 @@
 | Gold | Filtro de país/código/continente não nulos, seleção da última observação por código e NULLIF para divisões por zero |
 | Gold | Contagens de cobertura por continente e por data; preservação de métricas ausentes |
 | PostgreSQL | Rejeição de qualquer dataset vazio na carga completa, chaves primárias, transação única e conferência de contagem de linhas |
+| SILO | Criação idempotente dos buckets Bronze e Silver; erros de permissão não são tratados como buckets ausentes |
 
 A carga completa usa TRUNCATE e INSERT; falhas na transação impedem a publicação parcial das três tabelas. A função legada de carga individual não aplica a mesma rejeição explícita de dataset vazio.
 
@@ -44,7 +45,7 @@ Os testes de integração exigem serviços e configuração adequados. O workflo
 
 ## Observabilidade
 
-Os módulos src/utils/observability.py e src/utils/s3.py registram etapas, duração, exceções e métricas operacionais, além de verificar acesso aos buckets necessários. Eventos de ingestão, transformações, conversões inválidas, leitura e carga seguem o logger configurado. LOG_LEVEL permite configurar a verbosidade.
+Os módulos src/utils/observability.py e src/utils/s3.py registram etapas, duração, exceções e métricas operacionais, criam buckets ausentes e verificam acesso aos buckets necessários. Eventos de ingestão, transformações, conversões inválidas, leitura e carga seguem o logger configurado. LOG_LEVEL permite configurar a verbosidade.
 
 ## Limitações e próximos controles
 
@@ -52,7 +53,7 @@ Os módulos src/utils/observability.py e src/utils/s3.py registram etapas, dura�
 - Medir descartes e variações de volume entre execuções.
 - Validar faixas plausíveis e unicidade de código/data.
 - Avaliar cobertura comparável entre numeradores e denominadores.
-- Registrar linhagem e métricas por execução.
+- Ampliar o registro de linhagem e métricas por execução.
 - Validar medidas DAX e interações do relatório Power BI.
 
 Os controles atuais não garantem qualidade estatística ou epidemiológica completa.

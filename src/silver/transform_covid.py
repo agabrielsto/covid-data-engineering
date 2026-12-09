@@ -10,7 +10,7 @@ from botocore.config import Config
 from dotenv import load_dotenv
 
 from src.utils.observability import get_logger, log_stage
-from src.utils.s3 import validate_bucket_access
+from src.utils.s3 import ensure_bucket_exists
 
 load_dotenv()
 
@@ -405,9 +405,9 @@ def validate_silver_data(file_path):
 def main():
     try:
         with log_stage(logger, "silver_pipeline"):
-            with log_stage(logger, "validate_storage_buckets"):
-                validate_bucket_access(s3, SOURCE_BUCKET)
-                validate_bucket_access(s3, TARGET_BUCKET)
+            with log_stage(logger, "initialize_storage_buckets"):
+                ensure_bucket_exists(s3, SOURCE_BUCKET)
+                ensure_bucket_exists(s3, TARGET_BUCKET)
 
             with log_stage(logger, "discover_bronze_source"):
                 source_key = get_latest_bronze_object()

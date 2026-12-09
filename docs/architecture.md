@@ -43,7 +43,7 @@ A carga completa lê os três arquivos, rejeita datasets vazios antes de iniciar
 
 ## Infraestrutura e execução
 
-Docker Compose executa PostgreSQL 16 e SILO com volumes persistentes. O Python roda em ambiente virtual local. Configure o .env a partir do .env.example e crie os buckets bronze e silver antes de executar:
+Docker Compose executa PostgreSQL 16 e SILO com volumes persistentes. O Python roda em ambiente virtual local. Configure o .env a partir do .env.example; as etapas Bronze e Silver criam os buckets necessários no SILO quando eles ainda não existem:
 
 ```powershell
 docker compose up -d

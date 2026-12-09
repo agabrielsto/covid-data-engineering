@@ -121,7 +121,7 @@ docker compose up -d
 docker compose ps
 ```
 
-Create the `bronze` and `silver` buckets in the SILO console (port 9001). The S3 API uses port 9000; PostgreSQL uses the host port configured in `PG_PORT`. Check PostgreSQL readiness with `docker compose ps`.
+The Bronze and Silver pipeline stages create their buckets in SILO when missing. The S3 API uses port 9000; PostgreSQL uses the host port configured in `PG_PORT`. Check PostgreSQL readiness with `docker compose ps`.
 
 ### 3. Run the pipeline
 
@@ -170,7 +170,7 @@ Results depend on the source snapshot. The latest expanded test suite and end-to
 
 - Validate DAX measures and filter interactions.
 - Expand artifact lineage and conversion-quality alerting.
-- Automate bucket initialization and evaluate pipeline orchestration.
+- Evaluate pipeline orchestration.
 
 ---
 
