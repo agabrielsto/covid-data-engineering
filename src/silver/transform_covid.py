@@ -1,4 +1,5 @@
 
+import math
 import os
 import re
 from datetime import datetime, timezone
@@ -18,6 +19,8 @@ SOURCE_BUCKET = "bronze"
 TARGET_BUCKET = "silver"
 SOURCE_PREFIX = "owid/covid/"
 TARGET_PREFIX = "owid/covid/"
+INVALID_CONVERSION_RATE_ENV = "SILVER_INVALID_CONVERSION_RATE_THRESHOLD"
+DEFAULT_INVALID_CONVERSION_RATE_THRESHOLD = 0.01
 
 EXTRACTED_AT = datetime.now(timezone.utc)
 PROCESSING_DATE = EXTRACTED_AT.strftime("%Y-%m-%d")
@@ -211,17 +214,44 @@ def inspect_source_schema(connection, source_path):
     return columns
 
 
-def log_invalid_conversion_counts(connection, source_path):
-    """Log non-empty source values that TRY_CAST would convert to NULL."""
-    escaped_path = source_path.replace("'", "''")
-    expressions = [
-        (
-            f"COUNT(*) FILTER (WHERE {name} IS NOT NULL "
-            f"AND TRIM({name}) <> '' AND TRY_CAST({name} AS {kind}) IS NULL) "
-            f"AS {name}"
+def get_invalid_conversion_rate_threshold():
+    """Read and validate the per-column invalid conversion warning threshold."""
+    raw_threshold = os.getenv(
+        INVALID_CONVERSION_RATE_ENV,
+        str(DEFAULT_INVALID_CONVERSION_RATE_THRESHOLD),
+    )
+    try:
+        threshold = float(raw_threshold)
+    except ValueError as exc:
+        raise ValueError(
+            f"{INVALID_CONVERSION_RATE_ENV} must be a number between 0 and 1."
+        ) from exc
+
+    if not math.isfinite(threshold) or not 0 <= threshold <= 1:
+        raise ValueError(
+            f"{INVALID_CONVERSION_RATE_ENV} must be a number between 0 and 1."
         )
-        for name, kind in CAST_COLUMNS
-    ]
+    return threshold
+
+
+def log_invalid_conversion_counts(connection, source_path, threshold=None):
+    """Log invalid casts and warn when a column rate exceeds its threshold."""
+    if threshold is None:
+        threshold = get_invalid_conversion_rate_threshold()
+
+    escaped_path = source_path.replace("'", "''")
+    expressions = []
+    for name, kind in CAST_COLUMNS:
+        non_empty = f"{name} IS NOT NULL AND TRIM({name}) <> ''"
+        expressions.extend(
+            [
+                f"COUNT(*) FILTER (WHERE {non_empty}) AS eligible_{name}",
+                (
+                    f"COUNT(*) FILTER (WHERE {non_empty} "
+                    f"AND TRY_CAST({name} AS {kind}) IS NULL) AS invalid_{name}"
+                ),
+            ]
+        )
     query = f"""
         SELECT {", ".join(expressions)}
         FROM read_csv(
@@ -230,18 +260,36 @@ def log_invalid_conversion_counts(connection, source_path):
         )
     """
     counts = connection.execute(query).fetchone()
-    for (name, _), count in zip(CAST_COLUMNS, counts):
-        if count:
+    invalid_total = 0
+    for index, (name, _) in enumerate(CAST_COLUMNS):
+        eligible_count, invalid_count = counts[index * 2 : index * 2 + 2]
+        invalid_total += invalid_count
+        invalid_rate = invalid_count / eligible_count if eligible_count else 0.0
+        if invalid_count:
             logger.warning(
                 "event=silver_invalid_conversion column=%s invalid_values=%d",
                 name,
-                count,
+                invalid_count,
+            )
+        if invalid_rate > threshold:
+            logger.warning(
+                "event=silver_conversion_threshold_exceeded column=%s "
+                "invalid_values=%d eligible_values=%d invalid_rate=%.6f "
+                "threshold=%.6f",
+                name,
+                invalid_count,
+                eligible_count,
+                invalid_rate,
+                threshold,
             )
     logger.info(
-        "event=silver_conversion_metrics columns_checked=%d invalid_values=%d",
+        "event=silver_conversion_metrics columns_checked=%d invalid_values=%d "
+        "rate_threshold=%.6f",
         len(CAST_COLUMNS),
-        sum(counts),
+        invalid_total,
+        threshold,
     )
+    return {"invalid_values": invalid_total, "rate_threshold": threshold}
 
 def transform_data(
     source_file: Path = LOCAL_SOURCE,

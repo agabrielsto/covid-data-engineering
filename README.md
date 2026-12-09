@@ -114,6 +114,7 @@ Copy-Item .env.example .env
 ```
 
 Configure local credentials in `.env`. Never commit this file.
+`SILVER_INVALID_CONVERSION_RATE_THRESHOLD` sets the per-column invalid cast warning threshold (default: `0.01`, or 1%). The threshold logs a warning and does not stop the transformation.
 
 ### 2. Start infrastructure
 
@@ -170,7 +171,6 @@ Results depend on the source snapshot. The latest expanded test suite and end-to
 ## Roadmap
 
 - Validate DAX measures and filter interactions.
-- Configure thresholds for conversion-quality alerts.
 - Evaluate pipeline orchestration.
 
 ---

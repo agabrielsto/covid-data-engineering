@@ -7,7 +7,7 @@
 | Bronze | Sucesso HTTP, presença de country/date, criação idempotente do bucket, acesso e preservação do CSV original |
 | Silver | TRY_CAST para tipos, descarte de país/data inválidos, remoção de duplicatas idênticas, bloqueio de conflitos de chave country/date |
 | Silver | Contrato das colunas consumidas pelo SQL; colunas ausentes interrompem a transformação com diagnóstico e colunas adicionais são registradas |
-| Silver | Contagem e log de valores não vazios que TRY_CAST converte em NULL, por coluna |
+| Silver | Contagem e log por coluna de conversões inválidas; gera alerta quando a taxa ultrapassa `SILVER_INVALID_CONVERSION_RATE_THRESHOLD` (padrão: 1%) |
 | Silver | Validação de dataset não vazio, país/data não nulos e unicidade da chave antes do upload |
 | Silver/Gold | Metadados Silver apontam para o objeto Bronze; manifesto Gold registra fonte e contagens de saída por execução |
 | Gold | Filtro de país/código/continente não nulos, seleção da última observação por código e NULLIF para divisões por zero |
@@ -50,11 +50,9 @@ Os módulos src/utils/observability.py e src/utils/s3.py registram etapas, dura�
 
 ## Limitações e próximos controles
 
-- Alertar sobre taxas elevadas de conversões inválidas e mudanças nas colunas consumidas.
 - Medir descartes e variações de volume entre execuções.
 - Validar faixas plausíveis e unicidade de código/data.
 - Avaliar cobertura comparável entre numeradores e denominadores.
-- Definir limites de alerta para taxas de conversão inválida.
 - Validar medidas DAX e interações do relatório Power BI.
 
-Os controles atuais não garantem qualidade estatística ou epidemiológica completa.
+O limite de conversão gera um alerta no log e não interrompe a transformação. Os controles atuais não garantem qualidade estatística ou epidemiológica completa.
