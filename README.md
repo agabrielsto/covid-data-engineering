@@ -171,7 +171,6 @@ Results depend on the source snapshot. The latest expanded test suite and end-to
 ## Roadmap
 
 - Validate DAX measures and filter interactions.
-- Evaluate pipeline orchestration.
 
 ---
 

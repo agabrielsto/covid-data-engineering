@@ -57,6 +57,10 @@ python -m pytest -v
 
 Execute a partir da raiz, com dependências instaladas. Consulte o [README](../README.md) para configuração completa. Não versione credenciais.
 
+### Avaliação de orquestração
+
+As quatro etapas são executadas manualmente em sequência; o Compose mantém apenas PostgreSQL e SILO. Para o uso local atual, sem frequência agendada, SLA ou operação contínua definidos, a decisão é manter essa execução explícita e não adicionar um orquestrador. Se o projeto passar a exigir cargas recorrentes, primeiro devem ser definidos agenda, política de retries, alertas de falha e responsável operacional; esses requisitos orientarão a escolha da ferramenta.
+
 ## Observabilidade e testes
 
 Os módulos em src/utils registram início, conclusão, duração, exceções e métricas operacionais; verificam acesso aos buckets antes das etapas dependentes. LOG_LEVEL configura o nível dos logs. GitHub Actions executa testes em Linux com PostgreSQL e SILO.
