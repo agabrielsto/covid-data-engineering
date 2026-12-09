@@ -69,6 +69,7 @@ The daily global aggregation excludes records without country, code or continent
 - Reporting coverage counts and preservation of missing metrics.
 - Stage start, completion, duration, failure and operational metrics in logs.
 - S3 bucket access checks before ingestion and transformation.
+- Silver S3 metadata links each Parquet object to its Bronze source; Gold writes a per-run `manifest.json` with source and output row counts.
 
 See [data quality rules](docs/data_quality.md), [architecture notes](docs/architecture.md) and the [data dictionary](docs/data_dictionary.md).
 
@@ -169,7 +170,7 @@ Results depend on the source snapshot. The latest expanded test suite and end-to
 ## Roadmap
 
 - Validate DAX measures and filter interactions.
-- Expand artifact lineage and conversion-quality alerting.
+- Configure thresholds for conversion-quality alerts.
 - Evaluate pipeline orchestration.
 
 ---

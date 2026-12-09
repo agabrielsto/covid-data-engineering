@@ -1,4 +1,6 @@
 
+import json
+
 import duckdb
 import pytest
 
@@ -172,6 +174,52 @@ def test_gold_builds_all_three_tables(
         "continent": 3,
         "global": 2,
     }
+
+    manifest = json.loads((tmp_path / "manifest.json").read_text())
+    assert manifest["schema_version"] == 1
+    assert manifest["source"] == {
+        "layer": "silver",
+        "file": "silver.parquet",
+        "size_bytes": silver_file.stat().st_size,
+    }
+    assert manifest["outputs"] == {
+        "country_indicators": {"file": "country.parquet", "rows": 3},
+        "continent_indicators": {"file": "continent.parquet", "rows": 3},
+        "global_daily_metrics": {"file": "global.parquet", "rows": 2},
+    }
+    assert len(manifest["run_id"]) == 32
+
+
+def test_gold_manifest_replaces_previous_run_atomically(
+    sample_covid_data,
+    tmp_path,
+):
+    silver_file = tmp_path / "silver.parquet"
+    country_file = tmp_path / "country.parquet"
+    continent_file = tmp_path / "continent.parquet"
+    global_file = tmp_path / "global.parquet"
+
+    sample_covid_data.execute(
+        f"COPY covid_data TO '{silver_file}' (FORMAT PARQUET)"
+    )
+    build_gold_tables(
+        silver_file,
+        country_file,
+        continent_file,
+        global_file,
+    )
+    first_manifest = json.loads((tmp_path / "manifest.json").read_text())
+
+    build_gold_tables(
+        silver_file,
+        country_file,
+        continent_file,
+        global_file,
+    )
+    second_manifest = json.loads((tmp_path / "manifest.json").read_text())
+
+    assert first_manifest["run_id"] != second_manifest["run_id"]
+    assert list(tmp_path.glob(".manifest.json.*.tmp")) == []
 
 
 def test_gold_builds_continent_indicators(
