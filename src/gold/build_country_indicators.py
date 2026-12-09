@@ -3,6 +3,7 @@ from pathlib import Path
 
 import duckdb
 
+from src.utils.lineage import write_lineage_manifest
 from src.utils.observability import get_logger, log_stage
 
 SILVER_DIR = Path("data/silver")
@@ -296,6 +297,35 @@ def build_gold_tables(
         country_rows,
         continent_rows,
         global_rows,
+    )
+
+    manifest_path = Path(country_file).parent / "manifest.json"
+    manifest = write_lineage_manifest(
+        manifest_path,
+        source={
+            "layer": "silver",
+            "file": silver_file.name,
+            "size_bytes": silver_file.stat().st_size,
+        },
+        outputs={
+            "country_indicators": {
+                "file": Path(country_file).name,
+                "rows": country_rows,
+            },
+            "continent_indicators": {
+                "file": Path(continent_file).name,
+                "rows": continent_rows,
+            },
+            "global_daily_metrics": {
+                "file": Path(global_file).name,
+                "rows": global_rows,
+            },
+        },
+    )
+    logger.info(
+        "event=gold_lineage_manifest_written run_id=%s manifest_file=%s",
+        manifest["run_id"],
+        manifest_path,
     )
 
     return result

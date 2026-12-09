@@ -1,5 +1,8 @@
+from unittest.mock import Mock
+
 import pytest
 
+from src.silver import transform_covid as silver_module
 from src.silver.transform_covid import (
     REQUIRED_SOURCE_COLUMNS,
     transform_data,
@@ -471,3 +474,21 @@ def test_silver_logs_invalid_numeric_conversions(tmp_path, caplog):
         "event=silver_invalid_conversion column=total_cases invalid_values=1"
         in caplog.text
     )
+
+
+def test_silver_upload_includes_source_lineage(tmp_path, monkeypatch):
+    target_file = tmp_path / "silver.parquet"
+    target_file.write_bytes(b"parquet placeholder")
+    client = Mock()
+    monkeypatch.setattr(silver_module, "s3", client)
+    monkeypatch.setattr(silver_module, "LOCAL_TARGET", target_file)
+    monkeypatch.setattr(silver_module, "TARGET_KEY", "silver/output.parquet")
+
+    silver_module.upload_silver_data(
+        source_object_key="bronze/owid/source.csv",
+        row_count=123,
+    )
+
+    metadata = client.upload_file.call_args.kwargs["ExtraArgs"]["Metadata"]
+    assert metadata["source_object_key"] == "bronze/owid/source.csv"
+    assert metadata["row_count"] == "123"

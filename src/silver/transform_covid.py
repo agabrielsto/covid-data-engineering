@@ -324,12 +324,25 @@ def transform_data(
 
 
 
-def upload_silver_data():
+def upload_silver_data(
+    source_object_key: str | None = None,
+    row_count: int | None = None,
+):
     logger.info(
         "event=silver_upload_started bucket=%s object_key=%s",
         TARGET_BUCKET,
         TARGET_KEY,
     )
+
+    object_metadata = {
+        "source": "our-world-in-data",
+        "processing_date": PROCESSING_DATE,
+        "format": "parquet",
+    }
+    if source_object_key is not None:
+        object_metadata["source_object_key"] = source_object_key
+    if row_count is not None:
+        object_metadata["row_count"] = str(row_count)
 
     s3.upload_file(
         str(LOCAL_TARGET),
@@ -337,11 +350,7 @@ def upload_silver_data():
         TARGET_KEY,
         ExtraArgs={
             "ContentType": "application/vnd.apache.parquet",
-            "Metadata": {
-                "source": "our-world-in-data",
-                "processing_date": PROCESSING_DATE,
-                "format": "parquet",
-            },
+            "Metadata": object_metadata,
         },
     )
 
@@ -420,10 +429,13 @@ def main():
                 transform_data()
 
             with log_stage(logger, "validate_silver"):
-                validate_silver_data(LOCAL_TARGET)
+                silver_metrics = validate_silver_data(LOCAL_TARGET)
 
             with log_stage(logger, "upload_silver"):
-                upload_silver_data()
+                upload_silver_data(
+                    source_object_key=source_key,
+                    row_count=silver_metrics["total_rows"],
+                )
 
         logger.info("event=pipeline_completed pipeline=silver")
 

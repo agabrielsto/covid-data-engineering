@@ -9,6 +9,7 @@
 | Silver | Contrato das colunas consumidas pelo SQL; colunas ausentes interrompem a transformação com diagnóstico e colunas adicionais são registradas |
 | Silver | Contagem e log de valores não vazios que TRY_CAST converte em NULL, por coluna |
 | Silver | Validação de dataset não vazio, país/data não nulos e unicidade da chave antes do upload |
+| Silver/Gold | Metadados Silver apontam para o objeto Bronze; manifesto Gold registra fonte e contagens de saída por execução |
 | Gold | Filtro de país/código/continente não nulos, seleção da última observação por código e NULLIF para divisões por zero |
 | Gold | Contagens de cobertura por continente e por data; preservação de métricas ausentes |
 | PostgreSQL | Rejeição de qualquer dataset vazio na carga completa, chaves primárias, transação única e conferência de contagem de linhas |
@@ -53,7 +54,7 @@ Os módulos src/utils/observability.py e src/utils/s3.py registram etapas, dura�
 - Medir descartes e variações de volume entre execuções.
 - Validar faixas plausíveis e unicidade de código/data.
 - Avaliar cobertura comparável entre numeradores e denominadores.
-- Ampliar o registro de linhagem e métricas por execução.
+- Definir limites de alerta para taxas de conversão inválida.
 - Validar medidas DAX e interações do relatório Power BI.
 
 Os controles atuais não garantem qualidade estatística ou epidemiológica completa.
