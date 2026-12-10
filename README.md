@@ -1,4 +1,4 @@
-# COVID-19 Global Data Pipeline
+# Pipeline de Dados Epidemiológicos
 
 ![CI](https://github.com/agabrielsto/covid-data-engineering/actions/workflows/ci.yml/badge.svg?branch=feature%2Fpipeline-stability-step-1)
 
