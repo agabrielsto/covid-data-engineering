@@ -152,7 +152,7 @@ Use o conector PostgreSQL com o host, a porta e o banco configurados em `.env`. 
 
 ## Testes e integração contínua
 
-Os testes cobrem conversão de tipos, schema drift, monitoramento de conversões inválidas, tratamento de duplicatas, validação, cálculos Gold, valores ausentes, carga PostgreSQL, idempotência, rollback, logging e verificação dos buckets S3. A CI executa Ruff e a suíte de testes com relatório de cobertura em pushes e pull requests.
+Os testes cobrem conversão de tipos, desvio de esquema, monitoramento de conversões inválidas, tratamento de duplicatas, validação, cálculos Gold, valores ausentes, carga PostgreSQL, idempotência, rollback, registro em logs e verificação dos buckets S3. A CI executa Ruff e a suíte de testes com relatório de cobertura em envios para o repositório e solicitações de alteração (pull requests).
 
 ## Resultados
 
