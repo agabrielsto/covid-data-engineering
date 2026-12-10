@@ -1,14 +1,13 @@
-
 import os
 
 import boto3
-from dotenv import load_dotenv
+import pytest
 from botocore.config import Config
+from dotenv import load_dotenv
 
-# Carrega as variáveis do arquivo .env
+# Load local configuration when running outside CI.
 load_dotenv()
 
-# Configura a conexão com o armazenamento S3
 s3 = boto3.client(
     "s3",
     endpoint_url=os.getenv("S3_ENDPOINT_URL"),
@@ -17,23 +16,25 @@ s3 = boto3.client(
     region_name=os.getenv("AWS_DEFAULT_REGION"),
     config=Config(
         signature_version="s3v4",
-        s3={"addressing_style": "path"}
-    )
+        s3={"addressing_style": "path"},
+    ),
 )
 
+
 def test_connection():
-    try:
-        response = s3.list_buckets()
+    required_vars = ("S3_ENDPOINT_URL", "S3_ACCESS_KEY", "S3_SECRET_KEY")
+    missing_vars = [name for name in required_vars if not os.getenv(name)]
+    if missing_vars:
+        pytest.skip(
+            f"SILO integration test requires environment variables: {missing_vars}"
+        )
 
-        print("Conexão com o SILO realizada com sucesso!")
-        print("\nBuckets encontrados:")
+    response = s3.list_buckets()
 
-        for bucket in response["Buckets"]:
-            print(f"- {bucket['Name']}")
+    print("SILO connection successful!")
+    print("\nBuckets found:")
 
-    except Exception as error:
-        print(f"Erro ao conectar com o SILO: {error}")
+    for bucket in response["Buckets"]:
+        print(f"- {bucket['Name']}")
 
-
-if __name__ == "__main__":
-    test_connection()
+    assert "Buckets" in response

@@ -1,51 +1,81 @@
-# Arquitetura do Projeto — COVID-19 Data Engineering
+# Arquitetura — Pipeline de Dados Epidemiológicos
 
-## 1. Visão geral
+## Visão geral
 
-Este projeto implementa um pipeline de Engenharia de Dados (ETL) para ingestão, processamento, transformação e armazenamento de dados relacionados à COVID-19.
+Pipeline ETL local com arquitetura Medallion, dados públicos do [OWID](https://ourworldindata.org/coronavirus), armazenamento compatível com S3, processamento DuckDB, PostgreSQL e Power BI.
 
-O objetivo é construir um fluxo de dados organizado em camadas, utilizando ferramentas de processamento analítico e armazenamento, aplicando boas práticas de Engenharia de Dados.
+```mermaid
+flowchart TD
+ A[OWID CSV] --> B[Bronze: CSV local e SILO]
+ B --> C[DuckDB: limpeza e validação]
+ C --> D[Silver: Parquet local e SILO]
+ D --> E[Gold: indicadores por entidade]
+ E --> F[Gold: indicadores por continente]
+ D --> G[Gold: métricas globais diárias]
+ E --> H[PostgreSQL]
+ F --> H
+ G --> H
+ H --> I[Power BI]
+```
 
-A fonte de dados utilizada é o **Our World in Data (OWID)**.
+## Camadas e responsabilidades
 
-## 2. Arquitetura Medallion
+| Camada | Implementação | Saída |
+|---|---|---|
+| Bronze | `src/ingestion/ingest_owid.py` | CSV original local e bucket bronze |
+| Silver | `src/silver/transform_covid.py` | Parquet validado local e bucket silver |
+| Gold | `src/gold/build_country_indicators.py` | Três arquivos Parquet locais e `data/gold/manifest.json` |
+| Consumo | `src/gold/load_gold_postgres.py` | Três tabelas no schema gold |
 
-O pipeline segue a arquitetura Medallion, dividida em três camadas:
+Bronze baixa o CSV via HTTP com timeout, verifica country e date e preserva o original em chave particionada por data de ingestão. Silver seleciona o objeto Bronze mais recente, converte tipos com DuckDB, remove linhas sem país/data válidos e duplicatas idênticas, bloqueia conflitos de chave e valida o Parquet antes do upload.
 
-### Bronze — Dados brutos
+Gold utiliza o Silver local mais recentemente modificado, ou um arquivo informado explicitamente. Seleciona a última observação por código, agrega os registros por continente e calcula métricas globais diárias diretamente do Silver. Exclui registros sem país, código ou continente nas agregações nacionais. O manifesto registra um identificador de execução, o Silver de origem, os nomes dos três arquivos Gold e suas contagens de linhas.
 
-Responsável pela ingestão e armazenamento dos dados originais.
+## Modelo analítico
 
-- Fonte: Our World in Data (OWID).
-- Linguagem: Python.
-- Armazenamento: SILO (compatível com S3).
-- Formato: CSV.
-- Objetivo: preservar os dados recebidos da fonte original.
+| Arquivo em data/gold/ | Tabela PostgreSQL | Granularidade |
+|---|---|---|
+| country_indicators.parquet | gold.country_indicators | Código |
+| continent_indicators.parquet | gold.continent_indicators | Continente |
+| global_daily_metrics.parquet | gold.global_daily_metrics | Data |
+| manifest.json | — | Linhagem da execução Gold |
 
-### Silver — Dados tratados
+A carga completa lê os três arquivos, rejeita datasets vazios antes de iniciar a carga e substitui os registros via TRUNCATE e INSERT em uma transação. Verifica a contagem de linhas por tabela. Não mantém histórico de snapshots de carga.
 
-Responsável pela limpeza, padronização e validação dos dados.
+## Infraestrutura e execução
 
-- Processamento: DuckDB.
-- Linguagem: Python e SQL.
-- Formato de saída: Parquet.
-- Principais transformações:
-  - Conversão de tipos de dados.
-  - Tratamento de valores inválidos.
-  - Remoção de registros duplicados.
-  - Padronização de datas e colunas numéricas.
-  - Validação de chaves e registros.
+Docker Compose executa PostgreSQL 16 e SILO com volumes persistentes. O Python roda em ambiente virtual local. Configure o .env a partir do .env.example; as etapas Bronze e Silver criam os buckets necessários no SILO quando eles ainda não existem:
 
-### Gold — Dados analíticos
+```powershell
+docker compose up -d
+python -m src.ingestion.ingest_owid
+python -m src.silver.transform_covid
+python -m src.gold.build_country_indicators
+python -m src.gold.load_gold_postgres
+python -m pytest -v
+```
 
-Responsável pela criação de indicadores preparados para análise.
+Execute a partir da raiz, com dependências instaladas. Consulte o [README](../README.md) para configuração completa. Não versione credenciais.
 
-- Processamento: DuckDB e SQL.
-- Formato: Parquet.
-- Granularidade: um registro por país.
-- Principais indicadores:
-  - Total de casos.
-  - Total de mortes.
-  - População.
-  - Casos por milhão de habitantes.
-  - Mort
+### Avaliação de orquestração
+
+As quatro etapas são executadas manualmente em sequência; o Compose mantém apenas PostgreSQL e SILO. Para o uso local atual, sem frequência agendada, SLA ou operação contínua definidos, a decisão é manter essa execução explícita e não adicionar um orquestrador. Se o projeto passar a exigir cargas recorrentes, primeiro devem ser definidos agenda, política de retries, alertas de falha e responsável operacional; esses requisitos orientarão a escolha da ferramenta.
+
+## Observabilidade e testes
+
+Os módulos em src/utils registram início, conclusão, duração, exceções e métricas operacionais; verificam acesso aos buckets antes das etapas dependentes. LOG_LEVEL configura o nível dos logs. GitHub Actions executa testes em Linux com PostgreSQL e SILO.
+
+## Power BI
+
+O relatório utiliza PostgreSQL e apresenta indicadores acumulados, evolução diária global, ranking e distribuição geográfica. A captura principal está no README. A revisão estática do PBIP corrigiu a formatação percentual da taxa de letalidade e definiu casos/mortes por milhão como totais divididos pela população total no contexto do filtro. O arquivo de consulta DAX foi atualizado para consultar as medidas. O usuário confirmou que os cartões e as interações de filtro foram verificados no Power BI Desktop e funcionaram conforme esperado.
+
+## Limitações
+
+- Seleção por horário de modificação não constitui linhagem completa.
+- Datas de observação podem diferir entre entidades.
+- Valores ausentes afetam a cobertura e os denominadores das taxas.
+- A série global diária não possui dimensão de continente.
+- Não há orquestração ou carga incremental implementada.
+- A geração dos três arquivos Gold locais não é uma publicação atômica.
+
+Veja também [dicionário de dados](data_dictionary.md) e [qualidade](data_quality.md).

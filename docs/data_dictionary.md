@@ -1,72 +1,71 @@
-# Dicionário de Dados — COVID-19 Data Engineering
+# Dicionário de Dados — Pipeline de Dados Epidemiológicos
 
-## 1. Visão geral
+Tipos abaixo correspondem ao DDL do carregador PostgreSQL. Os três datasets são produzidos em Parquet antes da carga.
 
-Este documento descreve as colunas disponíveis na tabela analítica `gold.country_indicators`, construída a partir dos dados tratados na camada Silver.
+## gold.country_indicators
 
-A tabela possui granularidade de um registro por país, considerando o registro mais recente disponível para cada país.
+Uma linha por código, selecionando a observação mais recente disponível entre registros com país, código e continente não nulos.
 
-**Formato de armazenamento:** Parquet e PostgreSQL.
-
-**Schema PostgreSQL:** `gold`
-
-**Tabela:** `country_indicators`
-
-## 2. Estrutura dos dados
-
-| Coluna | Tipo | Descrição |
+| Campo | Tipo PostgreSQL | Descrição |
 |---|---|---|
-| country | VARCHAR | Nome do país ou território. |
-| code | VARCHAR | Código identificador do país. Utilizado como chave primária. |
-| continent | VARCHAR | Continente ao qual o país pertence. |
-| last_updated | DATE | Data do último registro disponível para o país. |
-| total_cases | DOUBLE PRECISION | Total acumulado de casos confirmados de COVID-19. |
-| total_deaths | DOUBLE PRECISION | Total acumulado de mortes atribuídas à COVID-19. |
-| population | DOUBLE PRECISION | População utilizada como referência nos indicadores. |
-| cases_per_million | DOUBLE PRECISION | Casos acumulados por milhão de habitantes. |
-| deaths_per_million | DOUBLE PRECISION | Mortes acumuladas por milhão de habitantes. |
-| fatality_rate | DOUBLE PRECISION | Percentual de mortes em relação ao total de casos. |
+| country | VARCHAR NOT NULL | Nome da entidade |
+| code | VARCHAR PRIMARY KEY | Código da entidade |
+| continent | VARCHAR NOT NULL | Continente |
+| last_updated | DATE | Data da observação selecionada |
+| total_cases | DOUBLE PRECISION | Casos acumulados |
+| total_deaths | DOUBLE PRECISION | Mortes acumuladas |
+| population | DOUBLE PRECISION | População de referência |
+| cases_per_million | DOUBLE PRECISION | Casos por milhão |
+| deaths_per_million | DOUBLE PRECISION | Mortes por milhão |
+| fatality_rate | DOUBLE PRECISION | Mortes como percentual dos casos |
 
-## 3. Indicadores calculados
+## gold.continent_indicators
 
-### Casos por milhão de habitantes
+Uma linha por continente, agregada a partir dos indicadores por código.
 
-Representa a quantidade acumulada de casos para cada milhão de habitantes.
+| Campo | Tipo PostgreSQL | Descrição |
+|---|---|---|
+| continent | VARCHAR PRIMARY KEY | Continente |
+| last_updated | DATE | Maior data entre as entidades |
+| total_cases | DOUBLE PRECISION | Soma dos casos acumulados |
+| total_deaths | DOUBLE PRECISION | Soma das mortes acumuladas |
+| population | DOUBLE PRECISION | Soma da população disponível |
+| cases_per_million | DOUBLE PRECISION | Taxa calculada sobre as somas |
+| deaths_per_million | DOUBLE PRECISION | Taxa calculada sobre as somas |
+| fatality_rate | DOUBLE PRECISION | Letalidade calculada sobre as somas |
+| reporting_entities | BIGINT | Quantidade de linhas por continente |
+| entities_with_cases | BIGINT | Linhas com total_cases não nulo |
+| entities_with_deaths | BIGINT | Linhas com total_deaths não nulo |
 
-**Fórmula:**
+## gold.global_daily_metrics
 
-`(total_cases / population) * 1.000.000`
+Uma linha por data, agregada diretamente do Silver após filtro de país, código e continente não nulos.
 
-### Mortes por milhão de habitantes
+| Campo | Tipo PostgreSQL | Descrição |
+|---|---|---|
+| date | DATE PRIMARY KEY | Data de referência |
+| new_cases | DOUBLE PRECISION | Soma de novos casos |
+| new_deaths | DOUBLE PRECISION | Soma de novas mortes |
+| reporting_entities | BIGINT | Quantidade de linhas elegíveis no dia |
+| entities_with_cases | BIGINT | Linhas com new_cases não nulo |
+| entities_with_deaths | BIGINT | Linhas com new_deaths não nulo |
 
-Representa a quantidade acumulada de mortes para cada milhão de habitantes.
+As contagens diárias utilizam COUNT(*) ou COUNT(campo), não COUNT(DISTINCT code). Portanto, a interpretação como entidades distintas depende da unicidade dos códigos por data.
 
-**Fórmula:**
+## Fórmulas
 
-`(total_deaths / population) * 1.000.000`
+- Casos por milhão: total_cases / NULLIF(population, 0) × 1.000.000.
+- Mortes por milhão: total_deaths / NULLIF(population, 0) × 1.000.000.
+- Letalidade: total_deaths / NULLIF(total_cases, 0) × 100.
 
-### Taxa de letalidade
+Para continentes, as fórmulas utilizam as somas dos campos, não a média das taxas individuais.
 
-Representa o percentual de mortes em relação ao total de casos confirmados.
+## Cuidados analíticos
 
-**Fórmula:**
-
-`(total_deaths / total_cases) * 100`
-
-Quando o denominador é zero, o indicador retorna NULL para evitar divisão por zero.
-
-## 4. Regras de negócio
-
-- Cada país possui apenas um registro na camada Gold.
-- É selecionado o registro mais recente disponível por país.
-- Registros sem país, código ou continente são excluídos.
-- Divisões por zero são tratadas utilizando `NULLIF`.
-- Os indicadores são calculados com base nos valores acumulados disponíveis na fonte.
-
-## 5. Observações analíticas
-
-- Os totais de casos e mortes representam valores acumulados, não casos ativos.
-- Indicadores por milhão permitem comparações considerando diferenças populacionais.
-- A taxa de letalidade não representa necessariamente o risco individual de morte.
-- Valores nulos indicam ausência de informação ou impossibilidade de cálculo; não devem ser interpretados automaticamente como zero.
-- Os dados refletem a última atualização disponível para cada país, podendo existir diferenças entre as datas de referência.
+- Totais acumulados não representam casos ativos.
+- NULL significa ausência de informação ou impossibilidade de cálculo, não zero.
+- SUM ignora valores nulos e retorna NULL quando todos os valores são nulos.
+- As datas de referência podem diferir entre entidades.
+- Taxas agregadas podem combinar numeradores e denominadores com coberturas diferentes.
+- A taxa de letalidade armazenada já está em pontos percentuais; uma medida DAX formatada como porcentagem deve usar a razão sem multiplicar por 100.
+- A série global diária não permite segmentação por continente sem outra fonte de dados nessa granularidade.

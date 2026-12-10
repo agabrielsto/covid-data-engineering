@@ -1,87 +1,58 @@
-# Qualidade de Dados — COVID-19 Data Engineering
+# Qualidade de Dados — Pipeline de Dados Epidemiológicos
 
-## 1. Objetivo
+## Controles implementados
 
-Este documento apresenta as regras e verificações de qualidade aplicadas ao pipeline de dados da COVID-19.
+| Camada | Controle |
+|---|---|
+| Bronze | Sucesso HTTP, presença de country/date, criação idempotente do bucket, acesso e preservação do CSV original |
+| Silver | TRY_CAST para tipos, descarte de país/data inválidos, remoção de duplicatas idênticas, bloqueio de conflitos de chave country/date |
+| Silver | Contrato das colunas consumidas pelo SQL; colunas ausentes interrompem a transformação com diagnóstico e colunas adicionais são registradas |
+| Silver | Contagem e log por coluna de conversões inválidas; gera alerta quando a taxa ultrapassa `SILVER_INVALID_CONVERSION_RATE_THRESHOLD` (padrão: 1%) |
+| Silver | Validação de dataset não vazio, país/data não nulos e unicidade da chave antes do upload |
+| Silver/Gold | Metadados Silver apontam para o objeto Bronze; manifesto Gold registra fonte e contagens de saída por execução |
+| Gold | Filtro de país/código/continente não nulos, seleção da última observação por código e NULLIF para divisões por zero |
+| Gold | Contagens de cobertura por continente e por data; preservação de métricas ausentes |
+| PostgreSQL | Rejeição de qualquer dataset vazio na carga completa, chaves primárias, transação única e conferência de contagem de linhas |
+| SILO | Criação idempotente dos buckets Bronze e Silver; erros de permissão não são tratados como buckets ausentes |
 
-O objetivo é garantir que os dados processados sejam consistentes, íntegros e adequados para análises na camada Gold e no PostgreSQL.
+A carga completa usa TRUNCATE e INSERT; falhas na transação impedem a publicação parcial das três tabelas. A função legada de carga individual não aplica a mesma rejeição explícita de dataset vazio.
 
-## 2. Validações por camada
+## Evidências históricas
 
-### Bronze
+Execução local de 27/11/2026, com dados até 08/11/2026. Os valores não constituem uma nova medição da versão atual.
 
-- Verificação da disponibilidade da fonte OWID.
-- Validação da estrutura do arquivo CSV.
-- Verificação da presença das colunas obrigatórias `country` e `date`.
-- Armazenamento do arquivo original no SILO.
-
-### Silver
-
-- Conversão de datas para o tipo DATE.
-- Conversão de colunas numéricas para tipos apropriados.
-- Remoção de registros sem país ou data válidos.
-- Remoção de duplicidades considerando a combinação `country` e `date`.
-- Geração do arquivo Parquet.
-
-### Gold
-
-- Seleção do registro mais recente de cada país.
-- Exclusão de registros sem país, código ou continente.
-- Cálculo de indicadores por milhão de habitantes.
-- Cálculo da taxa de letalidade.
-- Prevenção de divisões por zero utilizando `NULLIF`.
-
-### PostgreSQL
-
-- Verificação da quantidade de registros carregados.
-- Verificação da unicidade dos códigos dos países.
-- Verificação de valores nulos em campos obrigatórios.
-- Verificação de valores negativos em casos e mortes.
-- Verificação de populações inválidas.
-
-## 3. Resultados da validação
-
-Na execução validada do projeto, foram obtidos os seguintes resultados:
-
-| Verificação | Resultado |
+| Métrica | Resultado |
 |---|---:|
-| Registros na camada Gold | 239 |
-| Códigos de países distintos | 239 |
-| Países nulos | 0 |
-| Códigos nulos | 0 |
-| Continentes nulos | 0 |
-| Casos negativos | 0 |
-| Mortes negativas | 0 |
-| Populações inválidas | 0 |
+| Registros Silver | 635.097 |
+| País/data duplicados após validação | 0 |
+| Países nulos na Silver | 0 |
+| Datas nulas na Silver | 0 |
+| Entidades na Gold por código | 239 |
+| Entidades sem casos acumulados | 6 |
+| Entidades sem população | 2 |
+| Cobertura de casos (233/239) | 97,49% |
 
-**Período observado na camada Gold:**
+A cobertura indica presença do campo, não exatidão epidemiológica. Valores nulos não são substituídos automaticamente por zero.
 
-- Data mais antiga: 20/04/2022.
-- Data mais recente: 18/10/2026.
+## Testes automatizados
 
-As datas representam os registros mais recentes disponíveis por país, não necessariamente um intervalo contínuo comum a todos os países.
+Os testes cobrem conversões, deduplicação, conflitos, validações Silver, seleção da observação mais recente, cálculos Gold, agregações por continente/data, preservação de nulos, carga PostgreSQL, idempotência, rollback, rejeição de datasets vazios, logging e acesso S3.
 
-## 4. Testes automatizados
+```powershell
+python -m pytest -v
+```
 
-O projeto utiliza Pytest para validar as principais funcionalidades.
+Os testes de integração exigem serviços e configuração adequados. O workflow em .github/workflows/ci.yml executa Ruff e a suíte em Linux com PostgreSQL e SILO, publicando o relatório de cobertura no log do job. Localmente, use `python -m ruff check` e `python -m pytest -v --cov=src --cov-report=term-missing`.
 
-| Arquivo | Quantidade de testes | Objetivo |
-|---|---:|---|
-| test_silver.py | 4 | Validar limpeza e transformação Silver |
-| test_gold.py | 4 | Validar indicadores e regras Gold |
-| test_postgres.py | 3 | Validar leitura Parquet e integração PostgreSQL |
-| test_s3_connection.py | 1 | Validar conexão com armazenamento S3 |
+## Observabilidade
 
-**Resultado da última execução:**
+Os módulos src/utils/observability.py e src/utils/s3.py registram etapas, duração, exceções e métricas operacionais, criam buckets ausentes e verificam acesso aos buckets necessários. Eventos de ingestão, transformações, conversões inválidas, leitura e carga seguem o logger configurado. LOG_LEVEL permite configurar a verbosidade.
 
-- Total de testes: 12.
-- Testes aprovados: 12.
-- Testes reprovados: 0.
+## Limitações e próximos controles
 
-## 5. Considerações
+- Medir descartes e variações de volume entre execuções.
+- Validar faixas plausíveis e unicidade de código/data.
+- Avaliar cobertura comparável entre numeradores e denominadores.
+As medidas DAX e interações dos cartões e filtros foram verificadas pelo usuário no Power BI Desktop.
 
-As verificações realizadas demonstram que o pipeline atende às regras de qualidade implementadas no projeto.
-
-Os resultados apresentados correspondem à execução validada em 26/11/2026. Novas ingestões ou alterações na fonte podem modificar os indicadores e resultados das verificações.
-
-A qualidade dos dados deve ser monitorada continuamente em futuras execuções do pipeline.
+O limite de conversão gera um alerta no log e não interrompe a transformação. Os controles atuais não garantem qualidade estatística ou epidemiológica completa.

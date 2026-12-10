@@ -2,7 +2,6 @@ from pathlib import Path
 
 import duckdb
 
-
 file_path = Path(
     "data/silver/owid_covid_silver_20261125T180528Z.parquet"
 ).resolve()

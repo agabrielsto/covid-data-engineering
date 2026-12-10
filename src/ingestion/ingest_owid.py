@@ -1,13 +1,16 @@
-import os
 import csv
-from pathlib import Path
+import os
+import time
 from datetime import datetime, timezone
+from pathlib import Path
 
 import boto3
 import requests
-from dotenv import load_dotenv
 from botocore.config import Config
+from dotenv import load_dotenv
 
+from src.utils.observability import get_logger, log_stage
+from src.utils.s3 import ensure_bucket_exists
 
 load_dotenv()
 
@@ -28,6 +31,8 @@ OBJECT_KEY = (
     f"owid/covid/ingestion_date={INGESTION_DATE}/{FILE_NAME}"
 )
 
+logger = get_logger(__name__)
+
 s3 = boto3.client(
     "s3",
     endpoint_url=os.getenv("S3_ENDPOINT_URL"),
@@ -42,43 +47,78 @@ s3 = boto3.client(
 
 
 def download_data():
-    print("Downloading COVID-19 dataset from OWID...")
+    logger.info("event=download_started source=owid")
 
-    with requests.get(
-        SOURCE_URL,
-        stream=True,
-        timeout=(15, 180)
-    ) as response:
-        response.raise_for_status()
+    partial_file = LOCAL_FILE.with_suffix(LOCAL_FILE.suffix + ".part")
+    max_attempts = 3
+    retryable_statuses = {408, 429, 500, 502, 503, 504}
 
-        with LOCAL_FILE.open("wb") as file:
-            for chunk in response.iter_content(chunk_size=1024 * 1024):
-                if chunk:
-                    file.write(chunk)
+    for attempt in range(1, max_attempts + 1):
+        try:
+            with requests.get(
+                SOURCE_URL,
+                stream=True,
+                timeout=(15, 180),
+            ) as response:
+                response.raise_for_status()
+                with partial_file.open("wb") as file:
+                    for chunk in response.iter_content(chunk_size=1024 * 1024):
+                        if chunk:
+                            file.write(chunk)
 
-    with LOCAL_FILE.open(
-        "r",
-        encoding="utf-8-sig",
-        newline=""
-    ) as file:
-        columns = next(csv.reader(file), [])
+            with partial_file.open(
+                "r", encoding="utf-8-sig", newline=""
+            ) as file:
+                columns = next(csv.reader(file), [])
 
-    required_columns = {"country", "date"}
+            if not {"country", "date"}.issubset(columns):
+                raise ValueError(
+                    f"Invalid dataset structure. Columns found: {columns}"
+                )
 
-    if not required_columns.issubset(columns):
-        LOCAL_FILE.unlink(missing_ok=True)
-        raise ValueError(
-            f"Invalid dataset structure. Columns found: {columns}"
-        )
+            partial_file.replace(LOCAL_FILE)
+            break
+
+        except requests.exceptions.RequestException as exc:
+            if isinstance(exc, requests.exceptions.HTTPError):
+                retryable = (
+                    exc.response is not None
+                    and exc.response.status_code in retryable_statuses
+                )
+            else:
+                retryable = isinstance(
+                    exc,
+                    (
+                        requests.exceptions.Timeout,
+                        requests.exceptions.ConnectionError,
+                        requests.exceptions.ChunkedEncodingError,
+                    ),
+                ) and not isinstance(exc, requests.exceptions.SSLError)
+
+            if not retryable or attempt == max_attempts:
+                raise
+
+            delay = 2 ** (attempt - 1)
+            logger.warning(
+                "event=download_retry attempt=%d max_attempts=%d "
+                "delay_seconds=%d error_type=%s",
+                attempt, max_attempts, delay, type(exc).__name__,
+            )
+            time.sleep(delay)
+        finally:
+            partial_file.unlink(missing_ok=True)
 
     size_mb = LOCAL_FILE.stat().st_size / (1024 * 1024)
 
-    print(f"Download completed: {LOCAL_FILE}")
-    print(f"File size: {size_mb:.2f} MB")
+    logger.info(
+        "event=download_completed file=%s size_megabytes=%.2f",
+        LOCAL_FILE,
+        size_mb,
+    )
 
 
 def upload_to_bronze():
-    print("Uploading dataset to Bronze layer...")
+    logger.info("event=bronze_upload_started bucket=%s", BUCKET_NAME)
 
     s3.upload_file(
         str(LOCAL_FILE),
@@ -93,17 +133,32 @@ def upload_to_bronze():
         }
     )
 
-    print(f"Upload completed: s3://{BUCKET_NAME}/{OBJECT_KEY}")
+    logger.info(
+        "event=bronze_upload_completed bucket=%s object_key=%s",
+        BUCKET_NAME,
+        OBJECT_KEY,
+    )
 
 
 def main():
     try:
-        download_data()
-        upload_to_bronze()
-        print("Ingestion pipeline completed successfully.")
+        with log_stage(logger, "bronze_ingestion"):
+            with log_stage(logger, "initialize_bronze_bucket"):
+                ensure_bucket_exists(s3, BUCKET_NAME)
+            with log_stage(logger, "download_owid_csv"):
+                download_data()
+            with log_stage(logger, "upload_bronze_object"):
+                upload_to_bronze()
 
-    except Exception as error:
-        print(f"Ingestion failed: {error}")
+            logger.info(
+                "event=ingestion_metrics file=%s size_bytes=%d",
+                LOCAL_FILE.name,
+                LOCAL_FILE.stat().st_size,
+            )
+        logger.info("event=pipeline_completed pipeline=bronze_ingestion")
+
+    except Exception:
+        logger.exception("event=pipeline_failed pipeline=bronze_ingestion")
         raise
 
 
