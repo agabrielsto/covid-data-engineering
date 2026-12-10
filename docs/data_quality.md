@@ -1,4 +1,4 @@
-# Qualidade de Dados — COVID-19 Global Data Pipeline
+# Qualidade de Dados — Pipeline de Dados Epidemiológicos
 
 ## Controles implementados
 
