@@ -6,7 +6,7 @@ End-to-end data engineering project that ingests, processes, validates and serve
 
 ## Analytics Dashboard
 
-The Power BI report connects to PostgreSQL and presents confirmed cases, deaths, case fatality rate, population, geographic coverage, daily global trends, country rankings and continental distribution. A separate Data Quality page has been created. Static review of the PBIP model corrected fatality-rate percentage formatting and changed per-million measures to divide aggregate counts by aggregate population. Power BI Desktop validation remains pending: opening the report raised `System.OutOfMemoryException`; data refresh was not run.
+The Power BI report connects to PostgreSQL and presents confirmed cases, deaths, case fatality rate, population, geographic coverage, daily global trends, country rankings and continental distribution. A separate Data Quality page has been created. Static review of the PBIP model corrected fatality-rate percentage formatting and changed per-million measures to divide aggregate counts by aggregate population. The PBIP model's fatality-rate formatting and aggregate per-million measures were reviewed, and the user confirmed that the updated cards and filter interactions work in Power BI Desktop.
 
 ![COVID-19 Global Analytics Dashboard](docs/images/dashboard-overview.png)
 
@@ -170,7 +170,7 @@ Results depend on the source snapshot. The latest expanded test suite and end-to
 
 ## Roadmap
 
-- Reopen the PBIP report in Power BI Desktop and validate the updated DAX measures and filter interactions after resolving the Desktop memory error.
+- DAX measures and report filter interactions were verified in Power BI Desktop.
 
 ---
 
