@@ -1,4 +1,4 @@
-# Arquitetura — COVID-19 Global Data Pipeline
+# Arquitetura — Pipeline de Dados Epidemiológicos
 
 ## Visão geral
 
