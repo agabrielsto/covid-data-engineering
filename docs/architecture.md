@@ -67,7 +67,7 @@ Os módulos em src/utils registram início, conclusão, duração, exceções e 
 
 ## Power BI
 
-O relatório utiliza PostgreSQL e apresenta indicadores acumulados, evolução diária global, ranking e distribuição geográfica. A captura principal está no README. A revisão estática do PBIP corrigiu a formatação percentual da taxa de letalidade e definiu casos/mortes por milhão como totais divididos pela população total no contexto do filtro. O arquivo de consulta DAX foi atualizado para consultar as medidas. A validação no Power BI Desktop permanece pendente: ao abrir o projeto, o aplicativo lançou `System.OutOfMemoryException`. Não foi executada atualização de dados.
+O relatório utiliza PostgreSQL e apresenta indicadores acumulados, evolução diária global, ranking e distribuição geográfica. A captura principal está no README. A revisão estática do PBIP corrigiu a formatação percentual da taxa de letalidade e definiu casos/mortes por milhão como totais divididos pela população total no contexto do filtro. O arquivo de consulta DAX foi atualizado para consultar as medidas. O usuário confirmou que os cartões e as interações de filtro foram verificados no Power BI Desktop e funcionaram conforme esperado.
 
 ## Limitações
 
