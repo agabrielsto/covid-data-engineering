@@ -2,7 +2,7 @@
 
 ## Visão geral
 
-Pipeline ETL local com arquitetura Medallion, dados públicos do [OWID](https://ourworldindata.org/coronavirus), armazenamento compatível com S3, processamento DuckDB, PostgreSQL e Power BI.
+Pipeline ETL local com arquitetura Medallion, dados públicos do [OWID](https://ourworldindata.org/coronavirus), armazenamento compatível com S3, processamento DuckDB, PostgreSQL e dashboard web.
 
 ```mermaid
 flowchart TD
@@ -15,7 +15,8 @@ flowchart TD
  E --> H[PostgreSQL]
  F --> H
  G --> H
- H --> I[Power BI]
+ H --> I[FastAPI somente leitura]
+ I --> J[Dashboard React]
 ```
 
 ## Camadas e responsabilidades
@@ -65,9 +66,9 @@ As quatro etapas são executadas manualmente em sequência; o Compose mantém ap
 
 Os módulos em src/utils registram início, conclusão, duração, exceções e métricas operacionais; verificam acesso aos buckets antes das etapas dependentes. LOG_LEVEL configura o nível dos logs. GitHub Actions executa testes em Linux com PostgreSQL e SILO.
 
-## Power BI
+## Dashboard web
 
-O relatório utiliza PostgreSQL e apresenta indicadores acumulados, evolução diária global, ranking e distribuição geográfica. A revisão estática do PBIP corrigiu a formatação percentual da taxa de letalidade e definiu casos/mortes por milhão como totais divididos pela população total no contexto do filtro. O arquivo de consulta DAX foi atualizado para consultar as medidas. Os cartões e as interações dos filtros foram verificados no Power BI Desktop. A atualização dos dados permanece sem validação registrada.
+A API FastAPI consulta a Gold em modo somente leitura. O dashboard React apresenta indicadores globais, nacionais e continentais, qualidade e linhagem. A versão pública no GitHub Pages utiliza um snapshot dos dados. Consulte a [arquitetura do dashboard](../dashboard/docs/architecture.md).
 
 ## Limitações
 

@@ -6,8 +6,7 @@ Pipeline ETL para transformar dados públicos de COVID-19 em indicadores
 analíticos por país, continente e data.
 
 O projeto utiliza uma arquitetura Medallion com Python, DuckDB, Parquet,
-armazenamento compatível com S3 e PostgreSQL. Os dados preparados podem
-ser consumidos pelo Power BI.
+armazenamento compatível com S3 e PostgreSQL. Os dados preparados alimentam o dashboard web.
 
 ## O problema
 
@@ -32,15 +31,6 @@ A aplicação React e TypeScript consulta a Gold por uma API FastAPI somente lei
 
 Consulte a [instalação e execução](dashboard/README.md) e a [arquitetura](dashboard/docs/architecture.md). O histórico nacional opcional utiliza a Silver com validação contra a Gold.
 
-## Dashboard Power BI
-
-![Dashboard de indicadores globais de COVID-19](docs/images/dashboard-overview.png)
-
-A imagem apresenta uma visão histórica do dashboard desenvolvido para
-explorar casos, mortes, distribuição geográfica e evolução temporal.
-
-Os cartões e as interações dos filtros foram verificados no Power BI Desktop. A atualização dos dados permanece sem validação registrada.
-
 ## Arquitetura
 
 ```mermaid
@@ -60,7 +50,6 @@ flowchart TD
     I --> J
 
     J --> K["PostgreSQL"]
-    K --> L["Power BI"]
     K --> M["FastAPI somente leitura"]
     M --> N["Dashboard React"]
 ```
@@ -151,7 +140,6 @@ As tabelas estão no schema `gold`.
 | pytest e pytest-cov | Testes e cobertura |
 | Ruff | Verificação estática |
 | GitHub Actions | Integração contínua |
-| Power BI | Visualização dos indicadores |
 
 A análise exploratória com gráficos também utiliza `matplotlib`,
 que precisa ser instalada separadamente da lista atual de dependências.
@@ -238,8 +226,7 @@ As consultas SQL estão disponíveis em `sql/`.
 - `02_validation_queries.sql` reúne verificações dos dados.
 - `03_analysis_queries.sql` contém consultas analíticas.
 
-Para conectar o Power BI, utilize o conector PostgreSQL com as
-configurações do ambiente local e selecione as tabelas do schema `gold`.
+Para explorar os indicadores no dashboard web, consulte as [instruções de execução](dashboard/README.md).
 
 ### 5. Executar os testes
 
@@ -310,7 +297,6 @@ medida separadamente.
 - A seleção do Silver por horário de modificação tem limitações de
   rastreabilidade.
 - As datas das observações nacionais podem diferir.
-- A atualização dos dados do relatório Power BI permanece sem validação registrada.
 
 ## Documentação
 

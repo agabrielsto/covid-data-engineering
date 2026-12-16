@@ -67,5 +67,5 @@ Para continentes, as fórmulas utilizam as somas dos campos, não a média das t
 - SUM ignora valores nulos e retorna NULL quando todos os valores são nulos.
 - As datas de referência podem diferir entre entidades.
 - Taxas agregadas podem combinar numeradores e denominadores com coberturas diferentes.
-- A taxa de letalidade armazenada já está em pontos percentuais; uma medida DAX formatada como porcentagem deve usar a razão sem multiplicar por 100.
+- A taxa de letalidade armazenada está em pontos percentuais e corresponde à razão entre mortes e casos multiplicada por 100.
 - A série global diária não permite segmentação por continente sem outra fonte de dados nessa granularidade.
