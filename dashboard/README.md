@@ -1,5 +1,7 @@
 # COVID Analytics
 
+[Acessar a versão pública](https://agabrielsto.github.io/covid-data-engineering/)
+
 Dashboard web de análise epidemiológica sobre os dados do pipeline Medallion. A aplicação consulta a Gold no PostgreSQL em transações somente leitura. Um snapshot Parquet Gold também pode ser usado explicitamente. A série histórica nacional é opcional e vem da Silver, com conferência do último registro contra a Gold.
 
 ![Visão global](docs/screenshots/visao-global.png)
@@ -119,3 +121,15 @@ O teste navega pelas cinco páginas, verifica filtros, exportação, gráfico na
 Consulte [Arquitetura](docs/architecture.md) e a [sugestão para o README principal](docs/readme-suggestion.md). O dashboard é independente do Power BI e não modifica o pipeline.
 
 Fonte dos dados [Our World in Data](https://ourworldindata.org/coronavirus). Os valores refletem registros publicados, sujeitos a revisões e diferenças de cobertura. As datas nacionais podem variar. A data exibida na visão global é a observação nacional mais recente, sem indicar a hora da carga.
+
+## Publicação estática
+
+O GitHub Pages serve um snapshot público dos indicadores derivados do OWID. A aplicação publicada oferece filtros, gráficos, exportação e séries nacionais validadas no momento da exportação. Ela não consulta o PostgreSQL nem atualiza os dados em tempo real. A data da exportação aparece no rodapé.
+
+Para atualizar o snapshot, configure uma conexão de leitura com a Gold e `SILVER_FILE` apontando para o Parquet Silver público. Na pasta `dashboard`, execute
+
+```powershell
+.\.venv\Scripts\python.exe -m api.export_static
+```
+
+Revise as alterações em `static-data/` antes de enviá-las ao GitHub. O workflow `pages.yml` compila e publica o snapshot. A versão local continua usando a API por padrão.

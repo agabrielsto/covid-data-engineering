@@ -50,3 +50,7 @@ A página de qualidade mede nulos e unicidade no snapshot retornado. Chaves dupl
 | Docker | Empacotamento isolado da aplicação |
 
 CSS próprio mantém os tokens e componentes visuais pequenos. Tailwind e shadcn/ui foram dispensados para reduzir dependências de interface. O driver pg8000 mantém o acesso PostgreSQL em Python puro. A API dedicada evita credenciais no navegador. ECharts fornece mapas, zoom e séries no mesmo componente. O frontend carrega a biblioteca de gráficos sob demanda.
+
+## Versão pública
+
+O GitHub Pages serve arquivos estáticos exportados da Gold e da Silver. A exportação confere a última observação nacional contra a Gold. A interface informa a data da exportação e não apresenta conexão ativa com o banco. Credenciais e arquivos de ambiente não fazem parte da publicação.

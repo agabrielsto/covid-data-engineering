@@ -12,7 +12,8 @@ export interface Daily {
 }
 export interface Quality { rows: number; distinct_keys: number; nulls: Record<string, number> }
 export interface Snapshot {
-  source: 'postgres' | 'parquet';
+  source: 'postgres' | 'parquet' | 'static';
+  exported_at?: string;
   overview: {
     total_cases: number | null; total_deaths: number | null; population: number | null;
     cases_per_million: number | null; deaths_per_million: number | null; fatality_rate: number | null;

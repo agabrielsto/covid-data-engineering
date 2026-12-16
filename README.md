@@ -24,6 +24,8 @@ A fonte utilizada é o conjunto público de COVID-19 do
 
 ## Dashboard web
 
+[Acessar o dashboard publicado](https://agabrielsto.github.io/covid-data-engineering/)
+
 ![Visão global do dashboard web](dashboard/docs/screenshots/visao-global.png)
 
 A aplicação React e TypeScript consulta a Gold por uma API FastAPI somente leitura. Inclui análises globais, nacionais e continentais, qualidade dos dados e linhagem do pipeline.

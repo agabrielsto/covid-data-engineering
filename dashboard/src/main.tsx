@@ -5,6 +5,7 @@ const Trend = React.lazy(() => import('./Charts').then(m => ({default: m.Trend})
 const WorldMap = React.lazy(() => import('./Charts').then(m => ({default: m.WorldMap})));
 const CountryTrend = React.lazy(() => import('./Charts').then(m => ({default: m.CountryTrend})));
 import type { History, HistoryMetric } from './history';
+import { loadSnapshot, loadHistory } from './data';
 import { dateLabel, downloadCsv, fmt, metricLabels, periodStart } from './analytics';
 import type { Country, Continent, Daily, Metric, Page, Snapshot } from './types';
 import './styles.css';
@@ -33,8 +34,7 @@ function App() {
   useEffect(() => {
     const controller = new AbortController();
     setError(false);
-    fetch('/api/snapshot', {signal: controller.signal})
-      .then(r => {if (!r.ok) throw new Error('Fonte indisponível'); return r.json() as Promise<Snapshot>;})
+    loadSnapshot(controller.signal)
       .then(setData)
       .catch(e => {if (e.name !== 'AbortError') setError(true);});
     return () => controller.abort();
@@ -54,14 +54,14 @@ function App() {
         </a>)}
       </nav>
       <div className="sidebar-foot">
-        <div className="source-card"><span className="source-icon"><Layers3 size={18}/></span><div><strong>Camada Gold</strong><small>{data ? (data.source === 'postgres' ? 'PostgreSQL' : 'Parquet local') : 'Aguardando fonte'}</small></div></div>
+        <div className="source-card"><span className="source-icon"><Layers3 size={18}/></span><div><strong>Camada Gold</strong><small>{data ? (data.source === 'static' ? 'Snapshot público' : data.source === 'postgres' ? 'PostgreSQL' : 'Parquet local') : 'Aguardando fonte'}</small></div></div>
         <span className="foot-note">Dados históricos · OWID</span>
       </div>
     </aside>
     <div className="workspace">
       <header className="topbar">
         <div className="breadcrumb"><span>Observatório</span><ChevronRight size={15}/><strong>{current.label}</strong></div>
-        <div className={'connection ' + (data ? 'connected' : '')}><span className="status-dot"/>{data ? 'Fonte conectada' : error ? 'Fonte indisponível' : 'Conectando'}</div>
+        <div className={'connection ' + (data ? 'connected' : '')}><span className="status-dot"/>{data ? (data.source === 'static' ? 'Snapshot carregado' : 'Fonte conectada') : error ? 'Fonte indisponível' : 'Conectando'}</div>
       </header>
       <main>
         {!data && !error && <div className="state-panel" role="status"><Waves size={26}/><h2>Carregando dados Gold</h2><p>Consultando a fonte analítica.</p></div>}
@@ -74,7 +74,7 @@ function App() {
           {page === 'pipeline' && <Pipeline data={data}/>}
         </React.Suspense>}
       </main>
-      <footer>COVID Analytics <span>·</span> Fonte: Our World in Data / camada Gold</footer>
+      <footer>COVID Analytics <span>·</span> Fonte: Our World in Data / camada Gold{data?.exported_at && <> · Snapshot de {dateLabel(data.exported_at)}</>}</footer>
     </div>
   </div>;
 }
@@ -189,11 +189,9 @@ function Countries({data, initialCode}: {data: Snapshot; initialCode: string}) {
   useEffect(() => {
     const controller = new AbortController();
     setHistory(null); setHistoryError(false);
-    const params = new URLSearchParams();
-    [...new Set([a, b].filter(Boolean))].forEach(code => params.append('code', code));
-    if (!params.size) return () => controller.abort();
-    fetch('/api/country-history?' + params, {signal: controller.signal})
-      .then(r => {if (!r.ok) throw new Error('Série indisponível'); return r.json() as Promise<History>;})
+    const codes = [...new Set([a, b].filter(Boolean))];
+    if (!codes.length) return () => controller.abort();
+    loadHistory(codes, controller.signal)
       .then(setHistory).catch(e => {if (e.name !== 'AbortError') setHistoryError(true);});
     return () => controller.abort();
   }, [a, b]);
@@ -287,7 +285,7 @@ function Pipeline({data}: {data: Snapshot}) {
       <div className="flow">{stages.map((s, i) => <React.Fragment key={s}><div className={'flow-node ' + (s === 'Gold' ? 'highlight' : '')}>
         {i === 0 ? <Globe2 size={19}/> : i === 5 ? <BarChart3 size={19}/> : <Layers3 size={19}/>}<span>{s}</span></div>
         {i < stages.length - 1 && <ArrowRight className="flow-arrow" size={16}/>}</React.Fragment>)}</div>
-      <p className="panel-note">Fonte consultada pela API · {data.source === 'postgres' ? 'PostgreSQL' : 'Parquet Gold local'}</p>
+      <p className="panel-note">Fonte consultada · {data.source === 'static' ? 'Snapshot público estático' : data.source === 'postgres' ? 'PostgreSQL' : 'Parquet Gold local'}</p>
     </Panel>
     <Panel title="Manifesto Gold" subtitle="Metadados do último manifesto local disponível.">
       {data.pipeline ? <div className="stat-list">
