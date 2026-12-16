@@ -53,6 +53,5 @@ Os módulos src/utils/observability.py e src/utils/s3.py registram etapas, dura�
 - Medir descartes e variações de volume entre execuções.
 - Validar faixas plausíveis e unicidade de código/data.
 - Avaliar cobertura comparável entre numeradores e denominadores.
-- As medidas DAX e as interações dos cartões e filtros foram verificadas no Power BI Desktop. A atualização dos dados permanece sem validação registrada.
 
 O limite de conversão gera um alerta no log e não interrompe a transformação. Os controles atuais não garantem qualidade estatística ou epidemiológica completa.

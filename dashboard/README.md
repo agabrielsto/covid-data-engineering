@@ -118,7 +118,7 @@ O teste navega pelas cinco páginas, verifica filtros, exportação, gráfico na
 
 ## Arquitetura e métricas
 
-Consulte [Arquitetura](docs/architecture.md) e a [sugestão para o README principal](docs/readme-suggestion.md). O dashboard é independente do Power BI e não modifica o pipeline.
+Consulte [Arquitetura](docs/architecture.md) e a [sugestão para o README principal](docs/readme-suggestion.md). O dashboard não modifica o pipeline.
 
 Fonte dos dados [Our World in Data](https://ourworldindata.org/coronavirus). Os valores refletem registros publicados, sujeitos a revisões e diferenças de cobertura. As datas nacionais podem variar. A data exibida na visão global é a observação nacional mais recente, sem indicar a hora da carga.
 
