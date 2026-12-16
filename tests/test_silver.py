@@ -1,3 +1,4 @@
+from datetime import datetime, timezone
 from unittest.mock import Mock
 
 import pytest
@@ -84,6 +85,16 @@ def test_silver_creates_parquet_file(tmp_path):
 
     assert target_file.exists()
     assert rows == 1
+
+
+def test_silver_run_context_assigns_paths_and_s3_key(tmp_path):
+    timestamp = datetime(2026, 12, 14, 12, 30, tzinfo=timezone.utc)
+    run = silver_module.create_run_context(timestamp, tmp_path / "silver")
+
+    assert run.source_file.name == "source-20261214T123000Z.csv"
+    assert run.target_file.name == "owid_covid_silver_20261214T123000Z.parquet"
+    assert run.target_key.endswith(run.target_file.name)
+    assert run.source_file.parent.is_dir()
 
 def test_silver_converts_numeric_and_date_types(tmp_path):
     import duckdb
@@ -476,17 +487,57 @@ def test_silver_logs_invalid_numeric_conversions(tmp_path, caplog):
     )
 
 
+def test_silver_conversion_rate_threshold_warns_when_exceeded(
+    tmp_path, caplog, monkeypatch
+):
+    import logging
+
+    source_file = tmp_path / "bronze.csv"
+    target_file = tmp_path / "silver.parquet"
+    write_contract_csv(source_file, overrides={"total_cases": "not-a-number"})
+    monkeypatch.setenv("SILVER_INVALID_CONVERSION_RATE_THRESHOLD", "0.5")
+
+    with caplog.at_level(logging.WARNING, logger="src.silver.transform_covid"):
+        transform_data(source_file, target_file)
+
+    assert (
+        "event=silver_conversion_threshold_exceeded column=total_cases "
+        "invalid_values=1 eligible_values=1 invalid_rate=1.000000 "
+        "threshold=0.500000"
+    ) in caplog.text
+
+
+def test_silver_conversion_rate_threshold_is_configurable_and_validated(
+    tmp_path, caplog, monkeypatch
+):
+    import logging
+
+    source_file = tmp_path / "bronze.csv"
+    target_file = tmp_path / "silver.parquet"
+    write_contract_csv(source_file, overrides={"total_cases": "not-a-number"})
+    monkeypatch.setenv("SILVER_INVALID_CONVERSION_RATE_THRESHOLD", "1.0")
+
+    with caplog.at_level(logging.WARNING, logger="src.silver.transform_covid"):
+        transform_data(source_file, target_file)
+
+    assert "event=silver_conversion_threshold_exceeded" not in caplog.text
+
+    monkeypatch.setenv("SILVER_INVALID_CONVERSION_RATE_THRESHOLD", "1.1")
+    with pytest.raises(ValueError, match="must be a number between 0 and 1"):
+        transform_data(source_file, tmp_path / "invalid-threshold.parquet")
+
+
 def test_silver_upload_includes_source_lineage(tmp_path, monkeypatch):
     target_file = tmp_path / "silver.parquet"
     target_file.write_bytes(b"parquet placeholder")
     client = Mock()
-    monkeypatch.setattr(silver_module, "s3", client)
     monkeypatch.setattr(silver_module, "LOCAL_TARGET", target_file)
     monkeypatch.setattr(silver_module, "TARGET_KEY", "silver/output.parquet")
 
     silver_module.upload_silver_data(
         source_object_key="bronze/owid/source.csv",
         row_count=123,
+        s3_client=client,
     )
 
     metadata = client.upload_file.call_args.kwargs["ExtraArgs"]["Metadata"]

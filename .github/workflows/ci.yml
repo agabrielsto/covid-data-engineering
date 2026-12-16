@@ -87,3 +87,31 @@ jobs:
 
       - name: Run test suite
         run: python -m pytest -v --cov=src --cov-report=term-missing
+
+  dashboard:
+    name: Dashboard tests and build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: dashboard
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: dashboard/package-lock.json
+      - name: Install API dependencies
+        run: python -m pip install -r api/requirements-dev.txt
+      - name: Test API
+        run: python -m pytest api -q
+      - name: Install web dependencies
+        run: npm ci
+      - name: Test and build web
+        run: |
+          npm test
+          npm run build

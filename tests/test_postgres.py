@@ -1,3 +1,4 @@
+import json
 import os
 from uuid import uuid4
 
@@ -168,9 +169,7 @@ def test_schema():
 @pytest.fixture
 def gold_files(tmp_path, sample_covid_data):
     silver_file = tmp_path / "silver.parquet"
-    country_file = tmp_path / "country.parquet"
-    continent_file = tmp_path / "continent.parquet"
-    global_file = tmp_path / "global.parquet"
+    gold_dir = tmp_path / "gold"
 
     sample_covid_data.execute(
         f"""
@@ -180,17 +179,17 @@ def gold_files(tmp_path, sample_covid_data):
         """
     )
 
-    build_gold_tables(
-        silver_file,
-        country_file,
-        continent_file,
-        global_file,
-    )
+    build_gold_tables(silver_file, gold_dir=gold_dir)
+    manifest = json.loads((gold_dir / "manifest.json").read_text())
+    country_file = gold_dir / manifest["outputs"]["country_indicators"]["file"]
+    continent_file = gold_dir / manifest["outputs"]["continent_indicators"]["file"]
+    global_file = gold_dir / manifest["outputs"]["global_daily_metrics"]["file"]
 
     return {
         "country_file": country_file,
         "continent_file": continent_file,
         "global_file": global_file,
+        "gold_dir": gold_dir,
     }
 
 
@@ -213,7 +212,7 @@ def test_load_all_gold_tables(
     test_schema,
 ):
     results = load_gold_tables_into_postgres(
-        **gold_files,
+        gold_dir=gold_files["gold_dir"],
         connection=postgres_connection,
         schema_name=test_schema,
     )

@@ -1,16 +1,23 @@
 
+import json
 from pathlib import Path
 
 import matplotlib.pyplot as plt
 import pandas as pd
 
-GOLD_FILE = Path("data/gold/country_indicators.parquet")
+GOLD_DIR = Path("data/gold")
 
 
 def load_data():
     print("Loading Gold dataset...")
 
-    df = pd.read_parquet(GOLD_FILE)
+    manifest_file = GOLD_DIR / "manifest.json"
+    if not manifest_file.is_file():
+        raise FileNotFoundError(f"Gold manifest not found: {manifest_file}")
+
+    manifest = json.loads(manifest_file.read_text(encoding="utf-8"))
+    country_path = manifest["outputs"]["country_indicators"]["file"]
+    df = pd.read_parquet(GOLD_DIR / country_path)
 
     print(f"Dataset loaded: {len(df):,} rows")
 

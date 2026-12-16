@@ -11,6 +11,7 @@ def write_lineage_manifest(
     *,
     source: dict,
     outputs: dict,
+    run_id: str | None = None,
 ) -> dict:
     """Write a versioned lineage manifest without exposing absolute paths."""
     manifest_file = Path(manifest_file)
@@ -18,7 +19,7 @@ def write_lineage_manifest(
 
     manifest = {
         "schema_version": 1,
-        "run_id": uuid4().hex,
+        "run_id": run_id or uuid4().hex,
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "source": source,
         "outputs": outputs,
