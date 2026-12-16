@@ -1,4 +1,5 @@
 
+import json
 import os
 from pathlib import Path
 
@@ -140,6 +141,41 @@ def load_global_parquet(
     gold_file: Path = GLOBAL_GOLD_FILE
 ):
     return _read_parquet(gold_file, GLOBAL_COLUMNS)
+
+
+def _gold_files_from_manifest(gold_dir: Path = GOLD_DIR) -> dict[str, Path]:
+    """Resolve every Gold input from the same published run manifest."""
+    gold_dir = Path(gold_dir).resolve()
+    manifest_file = gold_dir / "manifest.json"
+    if not manifest_file.exists():
+        raise FileNotFoundError(f"Gold manifest not found: {manifest_file}")
+
+    manifest = json.loads(manifest_file.read_text(encoding="utf-8"))
+    outputs = manifest.get("outputs", {})
+    names = {
+        "country_file": "country_indicators",
+        "continent_file": "continent_indicators",
+        "global_file": "global_daily_metrics",
+    }
+    resolved = {}
+    for argument, output_name in names.items():
+        entry = outputs.get(output_name, {})
+        relative_path = entry.get("file")
+        if not relative_path:
+            raise ValueError(
+                f"Gold manifest is missing output: {output_name}"
+            )
+        file_path = (gold_dir / relative_path).resolve()
+        if not file_path.is_relative_to(gold_dir):
+            raise ValueError(
+                f"Gold manifest output escapes its directory: {output_name}"
+            )
+        if not file_path.is_file():
+            raise FileNotFoundError(
+                f"Gold manifest output not found: {file_path}"
+            )
+        resolved[argument] = file_path
+    return resolved
 
 
 def _connect_postgres():
@@ -285,12 +321,23 @@ def load_into_postgres(
 
 
 def load_gold_tables_into_postgres(
-    country_file=GOLD_FILE,
-    continent_file=CONTINENT_GOLD_FILE,
-    global_file=GLOBAL_GOLD_FILE,
+    country_file=None,
+    continent_file=None,
+    global_file=None,
     connection=None,
     schema_name="gold",
+    gold_dir: Path = GOLD_DIR,
 ):
+    if country_file is None and continent_file is None and global_file is None:
+        gold_files = _gold_files_from_manifest(gold_dir)
+        country_file = gold_files["country_file"]
+        continent_file = gold_files["continent_file"]
+        global_file = gold_files["global_file"]
+    else:
+        country_file = Path(country_file or GOLD_FILE)
+        continent_file = Path(continent_file or CONTINENT_GOLD_FILE)
+        global_file = Path(global_file or GLOBAL_GOLD_FILE)
+
     with log_stage(logger, "read_gold_parquets"):
         country_rows = load_parquet(country_file)
         continent_rows = load_continent_parquet(continent_file)

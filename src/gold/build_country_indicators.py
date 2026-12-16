@@ -1,5 +1,7 @@
 
+import shutil
 from pathlib import Path
+from uuid import uuid4
 
 import duckdb
 
@@ -261,67 +263,93 @@ def build_global_daily_metrics(
 
 def build_gold_tables(
     silver_file: Path | None = None,
-    country_file: Path = GOLD_FILE,
-    continent_file: Path = CONTINENT_GOLD_FILE,
-    global_file: Path = GLOBAL_GOLD_FILE,
+    gold_dir: Path = GOLD_DIR,
 ):
-    """Build all three Gold datasets."""
+    """Build and publish one coherent Gold snapshot."""
     silver_file = _resolve_silver_file(silver_file)
+    run_id = uuid4().hex
+    output_root = Path(gold_dir)
+    stage_directory = output_root / f".staging-{run_id}"
+    final_directory = output_root / "runs" / run_id
+    stage_directory.mkdir(parents=True, exist_ok=False)
+    country_file = stage_directory / "country_indicators.parquet"
+    continent_file = stage_directory / "continent_indicators.parquet"
+    global_file = stage_directory / "global_daily_metrics.parquet"
+    manifest_path = output_root / "manifest.json"
 
-    with log_stage(logger, "build_gold_country"):
-        country_rows = build_country_indicators(
-            silver_file=silver_file,
-            gold_file=country_file,
+    try:
+        with log_stage(logger, "build_gold_country"):
+            country_rows = build_country_indicators(
+                silver_file=silver_file,
+                gold_file=country_file,
+            )
+
+        with log_stage(logger, "build_gold_continent"):
+            continent_rows = build_continent_indicators(
+                country_file=country_file,
+                continent_file=continent_file,
+            )
+
+        with log_stage(logger, "build_gold_global_daily"):
+            global_rows = build_global_daily_metrics(
+                silver_file=silver_file,
+                global_file=global_file,
+            )
+
+        result = {
+            "country": country_rows,
+            "continent": continent_rows,
+            "global": global_rows,
+        }
+
+        logger.info(
+            "event=gold_pipeline_metrics countries=%d continents=%d days=%d",
+            country_rows,
+            continent_rows,
+            global_rows,
         )
 
-    with log_stage(logger, "build_gold_continent"):
-        continent_rows = build_continent_indicators(
-            country_file=country_file,
-            continent_file=continent_file,
+        final_directory.parent.mkdir(parents=True, exist_ok=True)
+        stage_directory.replace(final_directory)
+        output_root = output_root.resolve()
+        output_files = {
+            "country_indicators": final_directory / "country_indicators.parquet",
+            "continent_indicators": final_directory / "continent_indicators.parquet",
+            "global_daily_metrics": final_directory / "global_daily_metrics.parquet",
+        }
+        output_names = {
+            name: file_path.resolve().relative_to(output_root).as_posix()
+            for name, file_path in output_files.items()
+        }
+
+        manifest = write_lineage_manifest(
+            manifest_path,
+            run_id=run_id,
+            source={
+                "layer": "silver",
+                "file": silver_file.name,
+                "size_bytes": silver_file.stat().st_size,
+            },
+            outputs={
+                "country_indicators": {
+                    "file": output_names["country_indicators"],
+                    "rows": country_rows,
+                },
+                "continent_indicators": {
+                    "file": output_names["continent_indicators"],
+                    "rows": continent_rows,
+                },
+                "global_daily_metrics": {
+                    "file": output_names["global_daily_metrics"],
+                    "rows": global_rows,
+                },
+            },
         )
+    except Exception:
+        shutil.rmtree(stage_directory, ignore_errors=True)
+        shutil.rmtree(final_directory, ignore_errors=True)
+        raise
 
-    with log_stage(logger, "build_gold_global_daily"):
-        global_rows = build_global_daily_metrics(
-            silver_file=silver_file,
-            global_file=global_file,
-        )
-
-    result = {
-        "country": country_rows,
-        "continent": continent_rows,
-        "global": global_rows,
-    }
-
-    logger.info(
-        "event=gold_pipeline_metrics countries=%d continents=%d days=%d",
-        country_rows,
-        continent_rows,
-        global_rows,
-    )
-
-    manifest_path = Path(country_file).parent / "manifest.json"
-    manifest = write_lineage_manifest(
-        manifest_path,
-        source={
-            "layer": "silver",
-            "file": silver_file.name,
-            "size_bytes": silver_file.stat().st_size,
-        },
-        outputs={
-            "country_indicators": {
-                "file": Path(country_file).name,
-                "rows": country_rows,
-            },
-            "continent_indicators": {
-                "file": Path(continent_file).name,
-                "rows": continent_rows,
-            },
-            "global_daily_metrics": {
-                "file": Path(global_file).name,
-                "rows": global_rows,
-            },
-        },
-    )
     logger.info(
         "event=gold_lineage_manifest_written run_id=%s manifest_file=%s",
         manifest["run_id"],

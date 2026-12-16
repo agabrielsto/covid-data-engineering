@@ -1,4 +1,4 @@
-# Arquitetura — Pipeline de Dados Epidemiológicos
+# Arquitetura — COVID-19 Global Data Pipeline
 
 ## Visão geral
 
@@ -24,20 +24,20 @@ flowchart TD
 |---|---|---|
 | Bronze | `src/ingestion/ingest_owid.py` | CSV original local e bucket bronze |
 | Silver | `src/silver/transform_covid.py` | Parquet validado local e bucket silver |
-| Gold | `src/gold/build_country_indicators.py` | Três arquivos Parquet locais e `data/gold/manifest.json` |
+| Gold | `src/gold/build_country_indicators.py` | Snapshot Parquet em `data/gold/runs/<run_id>/` e `data/gold/manifest.json` |
 | Consumo | `src/gold/load_gold_postgres.py` | Três tabelas no schema gold |
 
-Bronze baixa o CSV via HTTP com timeout, verifica country e date e preserva o original em chave particionada por data de ingestão. Silver seleciona o objeto Bronze mais recente, converte tipos com DuckDB, remove linhas sem país/data válidos e duplicatas idênticas, bloqueia conflitos de chave e valida o Parquet antes do upload.
+Bronze baixa o CSV via HTTP com timeout, verifica country e date e preserva o original em chave particionada por data de ingestão. Silver seleciona o objeto Bronze mais recente, converte tipos com DuckDB usando o contrato declarado em `src/silver/schema.py`, remove linhas sem país/data válidos e duplicatas idênticas, bloqueia conflitos de chave e valida o Parquet antes do upload. Bronze e Silver carregam `.env`, calculam caminhos e criam clientes HTTP/S3 no início da execução; importar os módulos não cria diretórios nem clientes.
 
-Gold utiliza o Silver local mais recentemente modificado, ou um arquivo informado explicitamente. Seleciona a última observação por código, agrega os registros por continente e calcula métricas globais diárias diretamente do Silver. Exclui registros sem país, código ou continente nas agregações nacionais. O manifesto registra um identificador de execução, o Silver de origem, os nomes dos três arquivos Gold e suas contagens de linhas.
+Gold utiliza o Silver local mais recentemente modificado, ou um arquivo informado explicitamente. Seleciona a última observação por código, agrega os registros por continente e calcula métricas globais diárias diretamente do Silver. Exclui registros sem país, código ou continente nas agregações nacionais. Cada execução grava os três arquivos em uma pasta temporária; após concluir, renomeia a pasta para `runs/<run_id>/` e substitui atomicamente `manifest.json`, que contém caminhos relativos, origem e contagens. O loader resolve os três arquivos pelo mesmo manifesto antes de iniciar a transação PostgreSQL.
 
 ## Modelo analítico
 
 | Arquivo em data/gold/ | Tabela PostgreSQL | Granularidade |
 |---|---|---|
-| country_indicators.parquet | gold.country_indicators | Código |
-| continent_indicators.parquet | gold.continent_indicators | Continente |
-| global_daily_metrics.parquet | gold.global_daily_metrics | Data |
+| runs/<run_id>/country_indicators.parquet | gold.country_indicators | Código |
+| runs/<run_id>/continent_indicators.parquet | gold.continent_indicators | Continente |
+| runs/<run_id>/global_daily_metrics.parquet | gold.global_daily_metrics | Data |
 | manifest.json | — | Linhagem da execução Gold |
 
 A carga completa lê os três arquivos, rejeita datasets vazios antes de iniciar a carga e substitui os registros via TRUNCATE e INSERT em uma transação. Verifica a contagem de linhas por tabela. Não mantém histórico de snapshots de carga.
@@ -67,7 +67,7 @@ Os módulos em src/utils registram início, conclusão, duração, exceções e 
 
 ## Power BI
 
-O relatório utiliza PostgreSQL e apresenta indicadores acumulados, evolução diária global, ranking e distribuição geográfica. A captura principal está no README. A revisão estática do PBIP corrigiu a formatação percentual da taxa de letalidade e definiu casos/mortes por milhão como totais divididos pela população total no contexto do filtro. O arquivo de consulta DAX foi atualizado para consultar as medidas. O usuário confirmou que os cartões e as interações de filtro foram verificados no Power BI Desktop e funcionaram conforme esperado.
+O relatório utiliza PostgreSQL e apresenta indicadores acumulados, evolução diária global, ranking e distribuição geográfica. A revisão estática do PBIP corrigiu a formatação percentual da taxa de letalidade e definiu casos/mortes por milhão como totais divididos pela população total no contexto do filtro. O arquivo de consulta DAX foi atualizado para consultar as medidas. Os cartões e as interações dos filtros foram verificados no Power BI Desktop. A atualização dos dados permanece sem validação registrada.
 
 ## Limitações
 
@@ -76,6 +76,6 @@ O relatório utiliza PostgreSQL e apresenta indicadores acumulados, evolução d
 - Valores ausentes afetam a cobertura e os denominadores das taxas.
 - A série global diária não possui dimensão de continente.
 - Não há orquestração ou carga incremental implementada.
-- A geração dos três arquivos Gold locais não é uma publicação atômica.
+- Pastas de execuções Gold antigas são mantidas para permitir leitura por consumidores que já resolveram um manifesto anterior.
 
 Veja também [dicionário de dados](data_dictionary.md) e [qualidade](data_quality.md).

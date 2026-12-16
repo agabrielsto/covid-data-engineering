@@ -2,120 +2,206 @@
 
 ![CI](https://github.com/agabrielsto/covid-data-engineering/actions/workflows/ci.yml/badge.svg?branch=master)
 
-Projeto de engenharia de dados que coleta, processa, valida e disponibiliza dados globais de COVID-19 da [Our World in Data (OWID)](https://ourworldindata.org/coronavirus), usando arquitetura Medallion e uma camada de relatórios no Power BI.
+Pipeline ETL para transformar dados públicos de COVID-19 em indicadores
+analíticos por país, continente e data.
 
-## Painel analítico
+O projeto utiliza uma arquitetura Medallion com Python, DuckDB, Parquet,
+armazenamento compatível com S3 e PostgreSQL. Os dados preparados podem
+ser consumidos pelo Power BI.
 
-O relatório do Power BI conecta-se ao PostgreSQL e apresenta casos confirmados, mortes, taxa de letalidade, população, cobertura geográfica, tendências globais diárias, ranking de países e distribuição por continente. Também há uma página separada de qualidade dos dados. A formatação percentual da taxa de letalidade e as medidas por milhão, calculadas com totais agregados, foram revisadas. Os cartões e as interações dos filtros foram verificados no Power BI Desktop.
+## O problema
 
-![Painel analítico de COVID-19](docs/images/dashboard-overview.png)
+Dados epidemiológicos exigem cuidados antes de serem utilizados em
+análises. Valores ausentes, diferenças de tipos e registros duplicados
+podem comprometer indicadores e comparações.
 
-## Arquitetura de dados
+O pipeline organiza o processamento em etapas que preservam os dados
+originais, validam os registros e produzem datasets com granularidades
+definidas.
+
+A fonte utilizada é o conjunto público de COVID-19 do
+[Our World in Data](https://ourworldindata.org/coronavirus).
+
+## Dashboard web
+
+[Acessar o dashboard publicado](https://agabrielsto.github.io/covid-data-engineering/)
+
+![Visão global do dashboard web](dashboard/docs/screenshots/visao-global.png)
+
+A aplicação React e TypeScript consulta a Gold por uma API FastAPI somente leitura. Inclui análises globais, nacionais e continentais, qualidade dos dados e linhagem do pipeline.
+
+Consulte a [instalação e execução](dashboard/README.md) e a [arquitetura](dashboard/docs/architecture.md). O histórico nacional opcional utiliza a Silver com validação contra a Gold.
+
+## Dashboard Power BI
+
+![Dashboard de indicadores globais de COVID-19](docs/images/dashboard-overview.png)
+
+A imagem apresenta uma visão histórica do dashboard desenvolvido para
+explorar casos, mortes, distribuição geográfica e evolução temporal.
+
+Os cartões e as interações dos filtros foram verificados no Power BI Desktop. A atualização dos dados permanece sem validação registrada.
+
+## Arquitetura
 
 ```mermaid
 flowchart TD
-    A["CSV da OWID"] --> B["Python / Requests"]
-    B --> C["Bronze: CSV no SILO / S3"]
-    C --> D["DuckDB / SQL"]
-    D --> E["Silver: Parquet validado no SILO / S3"]
-    E --> F["Gold: Parquet local"]
-    F --> G["Indicadores por país"]
-    F --> H["Indicadores por continente"]
-    F --> I["Métricas globais diárias"]
-    G --> J["PostgreSQL"]
+    A["Our World in Data CSV"] --> B["Bronze: ingestão Python"]
+    B --> C["SILO: bucket Bronze"]
+    C --> D["Silver: transformação DuckDB"]
+    D --> E["Parquet Silver local"]
+    D --> F["SILO: bucket Silver"]
+
+    E --> G["Gold: indicadores por país"]
+    G --> H["Gold: indicadores por continente"]
+    E --> I["Gold: métricas globais diárias"]
+
+    G --> J["Snapshot Gold e manifesto"]
     H --> J
     I --> J
-    J --> K["Power BI"]
+
+    J --> K["PostgreSQL"]
+    K --> L["Power BI"]
+    K --> M["FastAPI somente leitura"]
+    M --> N["Dashboard React"]
 ```
 
-A camada Gold lê o artefato Silver local mais recente. Bronze e Silver também são armazenadas no SILO. O Docker Compose executa PostgreSQL e SILO; o pipeline Python é executado em um ambiente virtual local.
+### Bronze
+
+A ingestão baixa o CSV do OWID em streaming.
+
+Antes de publicar o arquivo no SILO, verifica a presença das colunas
+`country` e `date`. Falhas transitórias de rede recebem novas tentativas.
+
+O download utiliza um arquivo temporário para evitar a publicação de
+CSV incompleto.
+
+### Silver
+
+A transformação utiliza DuckDB para converter tipos e preparar os dados
+em Parquet.
+
+Os controles incluem
+
+- Verificação das colunas exigidas pelo contrato.
+- Conversão de datas e campos numéricos com `TRY_CAST`.
+- Remoção de registros sem país ou data válidos.
+- Remoção de duplicatas idênticas.
+- Rejeição de registros conflitantes para a mesma chave país/data.
+- Monitoramento de conversões inválidas por coluna.
+- Validação do Parquet antes do upload.
+
+O contrato de campos e tipos está em `src/silver/schema.py`.
+
+### Gold
+
+A camada Gold produz três datasets analíticos.
+
+| Dataset | Granularidade | Conteúdo |
+|---|---|---|
+| `country_indicators` | Código da entidade | Casos, mortes, população e taxas |
+| `continent_indicators` | Continente | Totais, taxas agregadas e cobertura |
+| `global_daily_metrics` | Data | Novos casos, novas mortes e cobertura |
+
+Os indicadores por país utilizam a observação mais recente disponível
+para cada código.
+
+Os indicadores continentais são agregados a partir dos registros Gold
+por país. A série diária é calculada diretamente do Silver.
+
+Cada execução publica os arquivos em uma pasta própria.
+
+```text
+data/gold/
+  manifest.json
+  runs/
+    <run_id>/
+      country_indicators.parquet
+      continent_indicators.parquet
+      global_daily_metrics.parquet
+```
+
+O manifesto identifica a origem Silver, os arquivos produzidos e suas
+contagens de linhas.
+
+A publicação do manifesto ocorre após a geração dos três arquivos.
+O carregador PostgreSQL utiliza esse manifesto para localizar os dados
+da mesma execução.
+
+### PostgreSQL
+
+A carga substitui os registros das três tabelas Gold em uma transação.
+
+O processo rejeita datasets vazios e verifica as contagens após a
+inserção.
+
+As tabelas estão no schema `gold`.
 
 ## Tecnologias
 
-| Tecnologia | Finalidade |
+| Tecnologia | Uso no projeto |
 |---|---|
-| Python, Requests | Coleta de dados e execução do pipeline |
-| SQL, DuckDB | Transformações analíticas e validação |
-| Pandas | Análise exploratória |
+| Python | Execução das etapas e integração |
+| Requests | Download HTTP |
+| DuckDB | Transformações SQL e leitura de Parquet |
 | Apache Parquet | Armazenamento colunar |
-| SILO, Boto3 | Armazenamento compatível com S3 e acesso aos objetos |
-| PostgreSQL, Psycopg | Disponibilização analítica e integração com o banco |
+| Boto3 e SILO | Armazenamento compatível com S3 |
+| PostgreSQL e Psycopg | Carga e consulta dos dados Gold |
+| Pandas | Análise exploratória |
 | Docker Compose | Infraestrutura local |
-| Pytest, pytest-cov, Ruff, GitHub Actions | Testes automatizados, cobertura, análise estática e integração contínua |
-| Power BI | Relatórios analíticos |
+| pytest e pytest-cov | Testes e cobertura |
+| Ruff | Verificação estática |
+| GitHub Actions | Integração contínua |
+| Power BI | Visualização dos indicadores |
 
-## Pipeline ETL
+A análise exploratória com gráficos também utiliza `matplotlib`,
+que precisa ser instalada separadamente da lista atual de dependências.
 
-- **Bronze:** transmite o CSV da OWID, valida as colunas obrigatórias de país e data, mantém uma cópia local e envia o arquivo original ao SILO com uma chave particionada por data.
-- **Silver:** obtém o objeto Bronze mais recente, normaliza os tipos com DuckDB SQL, remove registros inválidos de país/data e duplicatas idênticas, rejeita conflitos para a mesma chave país/data, valida a saída e publica o Parquet no SILO.
-- **Gold:** seleciona o arquivo Silver local mais recente e gera datasets Parquet de indicadores por país, por continente e globais diários. Calcula taxas com proteção contra divisão por zero e preserva valores ausentes.
-- **Disponibilização:** carrega os três datasets Gold no PostgreSQL dentro de uma transação. Rejeita entradas vazias e confere a quantidade de linhas carregadas.
+## Qualidade dos dados
 
-## Modelo analítico
+O pipeline preserva valores ausentes e utiliza `NULLIF` nas divisões
+para evitar divisão por zero.
 
-| Tabela PostgreSQL | Granularidade | Principais métricas |
-|---|---|---|
-| `gold.country_indicators` | Uma linha por código de país/território | Casos acumulados, mortes, população, taxas e data da última observação |
-| `gold.continent_indicators` | Uma linha por continente | Totais agregados, taxas e cobertura dos registros |
-| `gold.global_daily_metrics` | Uma linha por data | Novos casos, novas mortes e cobertura dos registros |
+As taxas por milhão são calculadas a partir dos totais disponíveis.
+Diferenças de cobertura entre casos e população podem afetar sua
+interpretação.
 
-A agregação global diária exclui registros sem país, código ou continente. Os indicadores por país usam a observação mais recente disponível para cada entidade; as datas podem variar entre entidades. Valores ausentes não equivalem a zero. Taxas agregadas por milhão podem ser afetadas pela cobertura incompleta de população e casos.
+O limite de conversões inválidas é configurável pela variável
+`SILVER_INVALID_CONVERSION_RATE_THRESHOLD`.
 
-## Qualidade de dados e observabilidade
+O valor padrão é `0.01`. Ao ultrapassar esse limite, o pipeline registra
+um alerta sem interromper a transformação.
 
-- Verificação dos campos obrigatórios de país/data e da unicidade da chave país/data na Silver.
-- Remoção de duplicatas idênticas e rejeição de registros conflitantes.
-- Verificação de datasets vazios, validação da quantidade de linhas e carga transacional.
-- Contagem de cobertura dos registros e preservação de métricas ausentes.
-- Registro em log do início, conclusão, duração, falhas e métricas operacionais de cada etapa.
-- Verificação de acesso aos buckets S3 antes da coleta e transformação.
-- Os metadados S3 da Silver vinculam cada objeto Parquet à origem Bronze; a Gold grava um `manifest.json` por execução com a origem e a quantidade de linhas de cada saída.
+Também estão disponíveis consultas SQL para verificar volumes,
+cobertura, duplicatas e reconciliação dos indicadores.
 
-Consulte as [regras de qualidade dos dados](docs/data_quality.md), as [notas de arquitetura](docs/architecture.md) e o [dicionário de dados](docs/data_dictionary.md).
+## Como executar
 
-## Estrutura do projeto
+### Pré-requisitos
 
-Caminhos principais:
+- Git
+- Python 3.14
+- Docker com Compose
+- Acesso à internet
 
-```text
-.github/workflows/ci.yml
-docs/
-scripts/inspect_silver.py
-sql/
-src/
-  analysis/
-  ingestion/ingest_owid.py
-  silver/transform_covid.py
-  gold/build_country_indicators.py
-  gold/load_gold_postgres.py
-  utils/observability.py
-  utils/s3.py
-tests/
-.env.example
-docker-compose.yml
-requirements.txt
-README.md
-```
+Os comandos abaixo utilizam PowerShell.
 
-## Como começar
-
-Pré-requisitos: Git, Python 3.14, Docker com Compose e acesso à internet.
-
-### 1. Configurar o ambiente (Windows PowerShell)
+### 1. Preparar o ambiente
 
 ```powershell
 git clone https://github.com/agabrielsto/covid-data-engineering.git
 cd covid-data-engineering
-git switch master
+
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
+
 python -m pip install -r requirements.txt
 Copy-Item .env.example .env
 ```
 
-Configure as credenciais locais em `.env`. Nunca versione esse arquivo.
+Configure as credenciais locais no arquivo `.env`.
 
-A variável `SILVER_INVALID_CONVERSION_RATE_THRESHOLD` define o limite de alerta para conversões inválidas em cada coluna (padrão: `0.01`, ou 1%). Ao ultrapassar o limite, o pipeline registra um aviso e continua a transformação.
+O arquivo contém configurações de PostgreSQL e armazenamento S3.
+Não publique credenciais no GitHub.
 
 ### 2. Iniciar a infraestrutura
 
@@ -124,9 +210,13 @@ docker compose up -d
 docker compose ps
 ```
 
-As etapas Bronze e Silver criam no SILO os buckets necessários quando ainda não existem. A API S3 usa a porta 9000; o PostgreSQL usa a porta do host configurada em `PG_PORT`. Confira se o PostgreSQL está pronto com `docker compose ps`.
+O Compose inicia PostgreSQL e SILO.
+
+O pipeline cria os buckets necessários quando eles ainda não existem.
 
 ### 3. Executar o pipeline
+
+Execute os comandos na raiz do repositório.
 
 ```powershell
 python -m src.ingestion.ingest_owid
@@ -135,44 +225,95 @@ python -m src.gold.build_country_indicators
 python -m src.gold.load_gold_postgres
 ```
 
-Execute os comandos na ordem indicada, a partir da raiz do repositório. Cada etapa depende dos artefatos produzidos pela etapa anterior.
+A etapa Gold seleciona o arquivo Silver local mais recentemente modificado.
 
-### 4. Executar os testes
+A carga PostgreSQL substitui os dados das tabelas Gold. Utilize uma
+instância destinada ao projeto.
+
+### 4. Consultar os dados
+
+As consultas SQL estão disponíveis em `sql/`.
+
+- `01_create_schema.sql` define as tabelas Gold.
+- `02_validation_queries.sql` reúne verificações dos dados.
+- `03_analysis_queries.sql` contém consultas analíticas.
+
+Para conectar o Power BI, utilize o conector PostgreSQL com as
+configurações do ambiente local e selecione as tabelas do schema `gold`.
+
+### 5. Executar os testes
 
 ```powershell
-python -m pytest -v --cov=src --cov-report=term-missing
 python -m ruff check
+python -m pytest -v --cov=src --cov-report=term-missing
 ```
 
-Os testes de integração exigem os serviços PostgreSQL e S3 configurados. O GitHub Actions executa a suíte no Ubuntu com ambos os serviços.
+Os testes de integração exigem PostgreSQL e SILO disponíveis.
 
-### 5. Conectar o Power BI
+O workflow do GitHub Actions configura esses serviços e executa
+verificações de código e testes automatizados.
 
-Use o conector PostgreSQL com o host, a porta e o banco configurados em `.env`. Importe as tabelas necessárias do schema `gold`. Não exponha credenciais do banco na documentação dos relatórios.
+## Testes
 
-## Testes e integração contínua
+A suíte cobre comportamentos relevantes para o processamento e a carga.
 
-Os testes cobrem conversão de tipos, desvio de esquema, monitoramento de conversões inválidas, tratamento de duplicatas, validação, cálculos Gold, valores ausentes, carga PostgreSQL, idempotência, rollback, registro em logs e verificação dos buckets S3. A CI executa Ruff e a suíte de testes com relatório de cobertura em envios para o repositório e solicitações de alteração (pull requests).
+- Retry e limpeza após falhas de download.
+- Conversões e mudanças no schema Silver.
+- Duplicatas e conflitos de chave.
+- Cálculo e agregação dos indicadores Gold.
+- Preservação de valores ausentes.
+- Publicação e leitura do manifesto Gold.
+- Falha durante a geração de um snapshot.
+- Idempotência e rollback da carga PostgreSQL.
+- Verificações de acesso ao armazenamento S3.
 
-## Resultados
+## Estrutura do projeto
 
-Execução local histórica de 27 de novembro de 2026 (não representa um benchmark do commit atual):
+```text
+dashboard/         # Aplicação web e API de leitura
+src/
+  ingestion/       # Ingestão do OWID
+  silver/          # Contrato, transformação e validação
+  gold/            # Indicadores e carga PostgreSQL
+  analysis/        # Análise exploratória
+  utils/           # Logs, linhagem e acesso S3
 
-| Métrica | Resultado observado |
+sql/               # Schema e consultas SQL
+tests/             # Testes automatizados
+docs/              # Documentação e imagem do dashboard
+scripts/           # Inspeção de dados
+.github/workflows/ # Integração contínua
+```
+
+## Resultados históricos
+
+Uma execução local realizada em 27/11/2026 registrou os seguintes
+resultados.
+
+| Indicador | Resultado |
 |---|---:|
-| CSV de origem | 178,01 MiB |
+| Tamanho do CSV | 178,01 MiB |
 | Registros Silver | 635.097 |
 | Chaves país/data duplicadas após validação | 0 |
-| Entidades por país/território na Gold | 239 |
-| Observação mais recente na origem | 2026-11-08 |
-| Testes locais naquela execução | 21 aprovados |
+| Entidades Gold por código | 239 |
+| Última observação da fonte | 08/11/2026 |
 
-Os resultados dependem da versão dos dados de origem. A suíte ampliada e o desempenho ponta a ponta devem ser medidos separadamente.
+Os valores dependem do snapshot utilizado. A execução atual deve ser
+medida separadamente.
 
-## Validação do relatório
+## Decisões e limitações
 
-- Medidas DAX e interações dos filtros verificadas no Power BI Desktop.
+- DuckDB executa as transformações locais e produz arquivos Parquet.
+- O SILO armazena os dados Bronze e Silver.
+- O PostgreSQL atende às consultas sobre os datasets Gold.
+- As etapas são executadas manualmente em sequência.
+- A seleção do Silver por horário de modificação tem limitações de
+  rastreabilidade.
+- As datas das observações nacionais podem diferir.
+- A atualização dos dados do relatório Power BI permanece sem validação registrada.
 
----
+## Documentação
 
-Projeto de portfólio sobre engenharia de dados, reprodutibilidade, qualidade dos dados e análise.
+- [Arquitetura](docs/architecture.md)
+- [Qualidade dos dados](docs/data_quality.md)
+- [Dicionário de dados](docs/data_dictionary.md)

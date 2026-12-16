@@ -1,0 +1,5 @@
+# Optional override for a locally published Gold manifest.
+services:
+  dashboard:
+    volumes:
+      - ../data/gold:/app/gold:ro

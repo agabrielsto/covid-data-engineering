@@ -4,11 +4,21 @@ import json
 import duckdb
 import pytest
 
+import src.gold.build_country_indicators as gold_module
 from src.gold.build_country_indicators import (
     build_country_indicators,
     build_gold_tables,
     get_latest_silver_file,
 )
+from src.gold.load_gold_postgres import _gold_files_from_manifest
+
+
+def _published_gold_files(gold_dir):
+    manifest = json.loads((gold_dir / "manifest.json").read_text())
+    return {
+        name: gold_dir / entry["file"]
+        for name, entry in manifest["outputs"].items()
+    }
 
 
 def test_gold_creates_parquet_file(
@@ -150,24 +160,14 @@ def test_gold_builds_all_three_tables(
 ):
     silver_file = tmp_path / "silver.parquet"
 
-    country_file = tmp_path / "country.parquet"
-    continent_file = tmp_path / "continent.parquet"
-    global_file = tmp_path / "global.parquet"
-
     sample_covid_data.execute(
         f"COPY covid_data TO '{silver_file}' (FORMAT PARQUET)"
     )
 
-    result = build_gold_tables(
-        silver_file=silver_file,
-        country_file=country_file,
-        continent_file=continent_file,
-        global_file=global_file,
-    )
+    result = build_gold_tables(silver_file=silver_file, gold_dir=tmp_path)
+    output_files = _published_gold_files(tmp_path)
 
-    assert country_file.exists()
-    assert continent_file.exists()
-    assert global_file.exists()
+    assert all(path.is_file() for path in output_files.values())
 
     assert result == {
         "country": 3,
@@ -182,12 +182,16 @@ def test_gold_builds_all_three_tables(
         "file": "silver.parquet",
         "size_bytes": silver_file.stat().st_size,
     }
-    assert manifest["outputs"] == {
-        "country_indicators": {"file": "country.parquet", "rows": 3},
-        "continent_indicators": {"file": "continent.parquet", "rows": 3},
-        "global_daily_metrics": {"file": "global.parquet", "rows": 2},
-    }
     assert len(manifest["run_id"]) == 32
+    assert all(
+        output["file"].startswith(f"runs/{manifest['run_id']}/")
+        for output in manifest["outputs"].values()
+    )
+    assert {name: output["rows"] for name, output in manifest["outputs"].items()} == {
+        "country_indicators": 3,
+        "continent_indicators": 3,
+        "global_daily_metrics": 2,
+    }
 
 
 def test_gold_manifest_replaces_previous_run_atomically(
@@ -195,31 +199,69 @@ def test_gold_manifest_replaces_previous_run_atomically(
     tmp_path,
 ):
     silver_file = tmp_path / "silver.parquet"
-    country_file = tmp_path / "country.parquet"
-    continent_file = tmp_path / "continent.parquet"
-    global_file = tmp_path / "global.parquet"
-
     sample_covid_data.execute(
         f"COPY covid_data TO '{silver_file}' (FORMAT PARQUET)"
     )
-    build_gold_tables(
-        silver_file,
-        country_file,
-        continent_file,
-        global_file,
-    )
+    build_gold_tables(silver_file, gold_dir=tmp_path)
     first_manifest = json.loads((tmp_path / "manifest.json").read_text())
+    first_files = _published_gold_files(tmp_path)
 
-    build_gold_tables(
-        silver_file,
-        country_file,
-        continent_file,
-        global_file,
-    )
+    build_gold_tables(silver_file, gold_dir=tmp_path)
     second_manifest = json.loads((tmp_path / "manifest.json").read_text())
+    second_files = _published_gold_files(tmp_path)
 
     assert first_manifest["run_id"] != second_manifest["run_id"]
+    assert all(path.is_file() for path in (*first_files.values(), *second_files.values()))
     assert list(tmp_path.glob(".manifest.json.*.tmp")) == []
+
+
+def test_loader_resolves_all_outputs_from_published_manifest(
+    sample_covid_data,
+    tmp_path,
+):
+    silver_file = tmp_path / "silver.parquet"
+    gold_dir = tmp_path / "gold"
+    sample_covid_data.execute(
+        f"COPY covid_data TO '{silver_file}' (FORMAT PARQUET)"
+    )
+    build_gold_tables(silver_file, gold_dir=gold_dir)
+
+    resolved = _gold_files_from_manifest(gold_dir)
+    expected = _published_gold_files(gold_dir)
+
+    assert resolved == {
+        "country_file": expected["country_indicators"].resolve(),
+        "continent_file": expected["continent_indicators"].resolve(),
+        "global_file": expected["global_daily_metrics"].resolve(),
+    }
+
+
+def test_failed_gold_build_keeps_previous_snapshot_published(
+    sample_covid_data,
+    tmp_path,
+    monkeypatch,
+):
+    silver_file = tmp_path / "silver.parquet"
+    gold_dir = tmp_path / "gold"
+    sample_covid_data.execute(
+        f"COPY covid_data TO '{silver_file}' (FORMAT PARQUET)"
+    )
+    build_gold_tables(silver_file, gold_dir=gold_dir)
+    previous_manifest = (gold_dir / "manifest.json").read_text()
+    previous_outputs = _published_gold_files(gold_dir)
+
+    def fail_second_dataset(*_args, **_kwargs):
+        raise RuntimeError("simulated continent build failure")
+
+    monkeypatch.setattr(
+        gold_module, "build_continent_indicators", fail_second_dataset
+    )
+    with pytest.raises(RuntimeError, match="simulated continent build failure"):
+        build_gold_tables(silver_file, gold_dir=gold_dir)
+
+    assert (gold_dir / "manifest.json").read_text() == previous_manifest
+    assert all(path.is_file() for path in previous_outputs.values())
+    assert list(gold_dir.glob(".staging-*")) == []
 
 
 def test_gold_builds_continent_indicators(
@@ -227,20 +269,12 @@ def test_gold_builds_continent_indicators(
     tmp_path
 ):
     silver_file = tmp_path / "silver.parquet"
-    country_file = tmp_path / "country.parquet"
-    continent_file = tmp_path / "continent.parquet"
-    global_file = tmp_path / "global.parquet"
-
     sample_covid_data.execute(
         f"COPY covid_data TO '{silver_file}' (FORMAT PARQUET)"
     )
 
-    build_gold_tables(
-        silver_file,
-        country_file,
-        continent_file,
-        global_file,
-    )
+    build_gold_tables(silver_file, gold_dir=tmp_path)
+    continent_file = _published_gold_files(tmp_path)["continent_indicators"]
 
     with duckdb.connect() as connection:
         result = connection.execute(
@@ -269,20 +303,12 @@ def test_gold_builds_global_daily_metrics(
     tmp_path
 ):
     silver_file = tmp_path / "silver.parquet"
-    country_file = tmp_path / "country.parquet"
-    continent_file = tmp_path / "continent.parquet"
-    global_file = tmp_path / "global.parquet"
-
     sample_covid_data.execute(
         f"COPY covid_data TO '{silver_file}' (FORMAT PARQUET)"
     )
 
-    build_gold_tables(
-        silver_file,
-        country_file,
-        continent_file,
-        global_file,
-    )
+    build_gold_tables(silver_file, gold_dir=tmp_path)
+    global_file = _published_gold_files(tmp_path)["global_daily_metrics"]
 
     with duckdb.connect() as connection:
         result = connection.execute(
@@ -311,20 +337,12 @@ def test_gold_preserves_missing_daily_values(
     tmp_path
 ):
     silver_file = tmp_path / "silver.parquet"
-    country_file = tmp_path / "country.parquet"
-    continent_file = tmp_path / "continent.parquet"
-    global_file = tmp_path / "global.parquet"
-
     sample_covid_data.execute(
         f"COPY covid_data TO '{silver_file}' (FORMAT PARQUET)"
     )
 
-    build_gold_tables(
-        silver_file,
-        country_file,
-        continent_file,
-        global_file,
-    )
+    build_gold_tables(silver_file, gold_dir=tmp_path)
+    global_file = _published_gold_files(tmp_path)["global_daily_metrics"]
 
     with duckdb.connect() as connection:
         result = connection.execute(

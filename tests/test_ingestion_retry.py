@@ -1,3 +1,4 @@
+from datetime import datetime, timezone
 from unittest.mock import MagicMock
 
 import pytest
@@ -34,6 +35,15 @@ def response(chunks=None, status=200):
         chunks if chunks is not None else [b"country,date\nBrazil,2020-01-01\n"]
     )
     return result
+
+
+def test_run_context_assigns_execution_paths(ingestion, tmp_path):
+    timestamp = datetime(2026, 12, 14, 12, 30, tzinfo=timezone.utc)
+    run = ingestion.create_run_context(timestamp, tmp_path / "bronze")
+
+    assert run.local_file.name == "owid_covid_compact_20261214T123000Z.csv"
+    assert run.object_key.endswith(run.local_file.name)
+    assert run.local_file.parent.is_dir()
 
 
 def test_retry_transient_http(ingestion, monkeypatch):

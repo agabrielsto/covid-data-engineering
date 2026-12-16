@@ -1,4 +1,4 @@
-# Qualidade de Dados — Pipeline de Dados Epidemiológicos
+# Qualidade de Dados — COVID-19 Global Data Pipeline
 
 ## Controles implementados
 
@@ -6,16 +6,16 @@
 |---|---|
 | Bronze | Sucesso HTTP, presença de country/date, criação idempotente do bucket, acesso e preservação do CSV original |
 | Silver | TRY_CAST para tipos, descarte de país/data inválidos, remoção de duplicatas idênticas, bloqueio de conflitos de chave country/date |
-| Silver | Contrato das colunas consumidas pelo SQL; colunas ausentes interrompem a transformação com diagnóstico e colunas adicionais são registradas |
+| Silver | `src/silver/schema.py` declara uma vez os campos e tipos consumidos; colunas ausentes interrompem a transformação e colunas adicionais são registradas |
 | Silver | Contagem e log por coluna de conversões inválidas; gera alerta quando a taxa ultrapassa `SILVER_INVALID_CONVERSION_RATE_THRESHOLD` (padrão: 1%) |
 | Silver | Validação de dataset não vazio, país/data não nulos e unicidade da chave antes do upload |
-| Silver/Gold | Metadados Silver apontam para o objeto Bronze; manifesto Gold registra fonte e contagens de saída por execução |
+| Silver/Gold | Metadados Silver apontam para o objeto Bronze; manifesto Gold aponta para um snapshot completo e registra fonte e contagens por execução |
 | Gold | Filtro de país/código/continente não nulos, seleção da última observação por código e NULLIF para divisões por zero |
 | Gold | Contagens de cobertura por continente e por data; preservação de métricas ausentes |
 | PostgreSQL | Rejeição de qualquer dataset vazio na carga completa, chaves primárias, transação única e conferência de contagem de linhas |
 | SILO | Criação idempotente dos buckets Bronze e Silver; erros de permissão não são tratados como buckets ausentes |
 
-A carga completa usa TRUNCATE e INSERT; falhas na transação impedem a publicação parcial das três tabelas. A função legada de carga individual não aplica a mesma rejeição explícita de dataset vazio.
+A carga completa resolve as três saídas pelo manifesto Gold e usa TRUNCATE e INSERT; falhas na transação impedem a publicação parcial das três tabelas. A função legada de carga individual não aplica a mesma rejeição explícita de dataset vazio.
 
 ## Evidências históricas
 
@@ -53,6 +53,6 @@ Os módulos src/utils/observability.py e src/utils/s3.py registram etapas, dura�
 - Medir descartes e variações de volume entre execuções.
 - Validar faixas plausíveis e unicidade de código/data.
 - Avaliar cobertura comparável entre numeradores e denominadores.
-As medidas DAX e interações dos cartões e filtros foram verificadas pelo usuário no Power BI Desktop.
+- As medidas DAX e as interações dos cartões e filtros foram verificadas no Power BI Desktop. A atualização dos dados permanece sem validação registrada.
 
 O limite de conversão gera um alerta no log e não interrompe a transformação. Os controles atuais não garantem qualidade estatística ou epidemiológica completa.

@@ -1,0 +1,26 @@
+services:
+  dashboard:
+    build: .
+    ports:
+      - "127.0.0.1:${DASHBOARD_PORT:-8000}:8000"
+    environment:
+      DATA_SOURCE: postgres
+      PG_HOST: ${DASHBOARD_PG_HOST:-host.docker.internal}
+      PG_PORT: ${PG_PORT:-5432}
+      PG_DATABASE: ${PG_DATABASE:-covid_dw}
+      PG_USER: ${PG_USER:-dashboard_reader}
+      PG_PASSWORD: ${PG_PASSWORD:?Configure PG_PASSWORD in dashboard/.env}
+      SILVER_FILE: /app/.runtime/silver.parquet
+      GOLD_DIR: /app/gold
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - ./.runtime:/app/.runtime:ro
+    read_only: true
+    tmpfs:
+      - /tmp
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=3)"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
