@@ -1,4 +1,4 @@
-# Dicionário de Dados — COVID-19 Global Data Pipeline
+# Dicionário de Dados — Pipeline de Dados Epidemiológicos
 
 Tipos abaixo correspondem ao DDL do carregador PostgreSQL. Os três datasets são produzidos em Parquet antes da carga.
 

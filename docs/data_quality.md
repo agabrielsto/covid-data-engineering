@@ -53,6 +53,6 @@ Os módulos src/utils/observability.py e src/utils/s3.py registram etapas, dura�
 - Medir descartes e variações de volume entre execuções.
 - Validar faixas plausíveis e unicidade de código/data.
 - Avaliar cobertura comparável entre numeradores e denominadores.
-- Validar no Power BI Desktop as medidas DAX e interações do relatório após resolver o erro `System.OutOfMemoryException` ao abrir o PBIP. A revisão estática ajustou as taxas por milhão para usar totais agregados; a atualização de dados ainda não foi executada.
+- As medidas DAX e as interações dos cartões e filtros foram verificadas no Power BI Desktop. A atualização dos dados permanece sem validação registrada.
 
 O limite de conversão gera um alerta no log e não interrompe a transformação. Os controles atuais não garantem qualidade estatística ou epidemiológica completa.

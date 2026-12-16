@@ -1,4 +1,6 @@
-# COVID-19 Global Data Pipeline
+# Pipeline de Dados Epidemiológicos
+
+![CI](https://github.com/agabrielsto/covid-data-engineering/actions/workflows/ci.yml/badge.svg?branch=master)
 
 Pipeline ETL para transformar dados públicos de COVID-19 em indicadores
 analíticos por país, continente e data.
@@ -35,8 +37,7 @@ Consulte a [instalação e execução](dashboard/README.md) e a [arquitetura](da
 A imagem apresenta uma visão histórica do dashboard desenvolvido para
 explorar casos, mortes, distribuição geográfica e evolução temporal.
 
-A validação recente no Power BI Desktop permanece pendente após um erro
-de memória ao abrir o projeto.
+Os cartões e as interações dos filtros foram verificados no Power BI Desktop. A atualização dos dados permanece sem validação registrada.
 
 ## Arquitetura
 
@@ -307,8 +308,7 @@ medida separadamente.
 - A seleção do Silver por horário de modificação tem limitações de
   rastreabilidade.
 - As datas das observações nacionais podem diferir.
-- A atualização do relatório no Power BI Desktop permanece pendente
-  de validação.
+- A atualização dos dados do relatório Power BI permanece sem validação registrada.
 
 ## Documentação
 
